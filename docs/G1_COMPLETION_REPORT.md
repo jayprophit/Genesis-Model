@@ -3,11 +3,13 @@
 > **Assurance correction (see `docs/G1_FINAL_ASSURANCE_REPORT.md`):** the
 > 66-case test split is training-excluded but publicly committed and therefore
 > development-visible, NOT an independently blind final set. A valid plan is
-> only plan-level evidence; checkpoint binding and independent-review
-> attestation are required for `release_grade`. Evaluator caller-supplied
-> fields are explicitly untrusted, and the balanced SFT manifest note now says
-> 158 records (118 train + 40 dev). Historical sections below are preserved
-> with these corrections.
+> only plan-level evidence; checkpoint binding plus trusted authenticated
+> independent review are required for `release_grade`. A matching unsigned
+> review record establishes only `REVIEW_RECORD_CONSISTENT`, and the release
+> gate stays blocked because no trusted review-auth mechanism is available.
+> Evaluator caller-supplied fields are explicitly untrusted, and the balanced
+> SFT manifest note now says 158 records (118 train + 40 dev). Historical
+> sections below are preserved with these corrections.
 
 **Branch:** `research/genesis-g1-tool-evaluation` from verified `1d640986bfa7a63700e9a7840a5cb331eebd2761`
 **Status:** implemented, pure-Python tests passed, historical reports preserved.

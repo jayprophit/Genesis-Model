@@ -23,7 +23,7 @@ from genesis_model.checkpoint import inspect_checkpoint, load_checkpoint  # noqa
 from genesis_model.eval import decode_throughput, perplexity  # noqa: E402
 from genesis_model.eval_metrics import combine_per_file_metrics  # noqa: E402
 from genesis_model.eval_integrity import (  # noqa: E402
-    STATUS_BINDING_MISMATCH, STATUS_OVERLAP, STATUS_REVIEWED, contamination_report,
+    STATUS_BINDING_MISMATCH, STATUS_OVERLAP, contamination_report,
     load_training_plan, sha256_file,
 )
 
@@ -99,21 +99,23 @@ def main() -> int:
             "CHECKPOINT_BINDING_MISMATCH: refusing evaluation; "
             + str(overlap.get("reason", "plan does not belong to checkpoint"))
         )
-    if not overlap["release_grade"]:
-        if not args.allow_unverified_diagnostic:
-            raise SystemExit(
-                f"{overlap['status']}: refusing release-grade held-out evaluation ("
-                + str(overlap.get("reason", "incomplete provenance"))
-                + "). Supply a checkpoint-bound local_plan.json and matching independent-review "
-                "attestation, or pass --allow-unverified-diagnostic for a clearly diagnostic run."
-            )
-        evaluation_status = "UNVERIFIED_DIAGNOSTIC"
-        release_grade = False
-    elif overlap["status"] == STATUS_REVIEWED:
-        evaluation_status = overlap["status"]
-        release_grade = True
-    else:
-        raise SystemExit("unknown contamination status: " + str(overlap.get("status")))
+    # The release-grade gate is closed until a trusted review-authentication
+    # mechanism verifies reviewer identity, independence and approval. A
+    # caller-supplied JSON record can only establish hash consistency.
+    if overlap["release_grade"]:
+        raise SystemExit(
+            "RELEASE_GRADE_BLOCKED: trusted independent-review authentication is not available; "
+            "refusing release-grade output from caller-supplied reviewer fields"
+        )
+    if not args.allow_unverified_diagnostic:
+        raise SystemExit(
+            f"{overlap['status']}: refusing release-grade held-out evaluation ("
+            + str(overlap.get("reason", "incomplete provenance"))
+            + "). Release-grade requires trusted authenticated independent review, which is not "
+            "currently available; pass --allow-unverified-diagnostic for a clearly diagnostic run."
+        )
+    evaluation_status = "UNVERIFIED_DIAGNOSTIC"
+    release_grade = False
 
     model, tokenizer, meta = load_checkpoint(checkpoint, map_location=args.device)
     model.to(args.device)
@@ -151,7 +153,9 @@ def main() -> int:
             "training_plan_sha256": meta.training_plan_sha256,
         },
         "evaluation_status": evaluation_status,
+        "provenance_status": overlap["status"],
         "release_grade": release_grade,
+        "release_grade_blocker": overlap.get("release_grade_blocker", "PROVENANCE_INCOMPLETE"),
         "provenance": overlap,
         "overlap": overlap,
         "heldout_files": [path.name for path in files],
@@ -164,7 +168,7 @@ def main() -> int:
             "Combined metrics weight each file's scored blocks by scored tokens (no capped first-file-only combined pass).",
             "Bits-per-byte counts exact UTF-8 bytes of scored prediction targets (context token excluded); metric_version utf8-target-bytes-v2.",
             "Exact content-digest overlap is checked; near-duplicate/template overlap is not inferred from hash-only plan data.",
-            "Release-grade provenance requires a syntactically valid plan, verified content-disjointness, verified plan-to-checkpoint binding, and a matching independent-review attestation; the local script validates attestation consistency, not reviewer independence.",
+            "Release-grade provenance requires a syntactically valid plan, verified content-disjointness, verified plan-to-checkpoint binding, and trusted authenticated independent review. A matching review record establishes REVIEW_RECORD_CONSISTENT only; authentication of reviewer identity/independence/approval is not available, so release_grade remains false and this output is diagnostic.",
             "This is a small local model (see parameters above); the numbers are a baseline, not a product claim.",
         ],
     }

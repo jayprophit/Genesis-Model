@@ -7,6 +7,12 @@ paid compute, live provider, external execution, merge or release. Other
 repositories (`Genesis`, `Agent-Bridge`, `Pi-Agent`, `Aetherius OS`) were not
 modified. Independent human review is NOT DONE.
 
+> **Release-gate correction:** a hash-consistent caller-supplied review record
+> now produces only `REVIEW_RECORD_CONSISTENT`; because no trusted reviewer
+> authentication mechanism is available, `verified`/`authenticated` remain
+> false and `release_grade` is false for every report. No caller-supplied
+> reviewer fields or signatures can enable the release gate.
+
 ## A. Evaluation classification and genuinely withheld final protocol
 
 - Reclassified the committed 66-case test split in
@@ -52,19 +58,25 @@ modified. Independent human review is NOT DONE.
   2. `content_disjoint` — exact held-out digest absent from plan sources;
   3. `checkpoint_binding` — exact plan file SHA-256 and shard corpus digest
      match checkpoint metadata (`VERIFIED`, `MISMATCH` or `UNVERIFIED`);
-  4. `independent_review` — matching review attestation record (`ATTESTED`,
-     with local consistency only; reviewer independence/authenticity remains
-     external governance evidence).
+  4. `independent_review` — a supplied review record's claimed reviewer and
+     hashes can establish only `REVIEW_RECORD_CONSISTENT`; authenticated
+     independent review (`INDEPENDENT_REVIEW_VERIFIED`) requires a trusted
+     mechanism establishing reviewer identity, independence and approval.
+     None is available, so `verified`/`authenticated` are always false and
+     forged names, unsigned matching records and caller-supplied signatures
+     cannot verify a review.
 - Statuses: `UNVERIFIED_MISSING_PROVENANCE`, `OVERLAP_DETECTED`,
   `PLAN_CONTENT_DISJOINT`, `CHECKPOINT_BINDING_MISMATCH`,
-  `CHECKPOINT_BOUND_DISJOINT`, `INDEPENDENTLY_REVIEWED_DISJOINT`.
-  **Only `INDEPENDENTLY_REVIEWED_DISJOINT` sets `release_grade: true`.**
+  `CHECKPOINT_BOUND_DISJOINT`,
+  `CHECKPOINT_BOUND_DISJOINT_REVIEW_RECORD_CONSISTENT`.
+  **`release_grade` is false in all current states; the release gate is
+  blocked until trusted authenticated independent review exists.**
 - `scripts/eval_heldout.py` inspects checkpoint metadata, computes plan
-  SHA-256, accepts optional `--review-attestation`, refuses overlap and
-  binding mismatch, and permits `--allow-unverified-diagnostic` only with
-  explicit `UNVERIFIED_DIAGNOSTIC` / `release_grade: false` output. Legacy
-  plans/checkpoints lacking binding fields remain diagnostic, not
-  release-grade.
+  SHA-256, accepts optional `--review-attestation` as a consistency record
+  only, refuses overlap and binding mismatch, has no `release_grade: true`
+  output path, and permits `--allow-unverified-diagnostic` only with
+  explicit `UNVERIFIED_DIAGNOSTIC` / `release_grade: false` output and blocker
+  fields. Legacy plans/checkpoints lacking binding fields remain diagnostic.
 
 ## D. Evaluator trust boundaries
 
@@ -132,7 +144,7 @@ decision checklist. Predetermined final-eval criteria require owner approval.
 | Area | Status |
 |---|---|
 | G0 ownership/architecture | PARTIAL — canonical ownership decision still owner action; no repo changes |
-| G1 evaluation foundation | IMPLEMENTED/TESTED — assurance corrections + local 27 tests; CI pending result in handoff; sealed ≥100-case final set DOES NOT EXIST |
+| G1 evaluation foundation | IMPLEMENTED/TESTED — assurance + release-gate corrections; CI-tested; release-grade gate blocked pending trusted authenticated review; sealed ≥100-case final set DOES NOT EXIST |
 | G2 learning improvement | BLOCKED — Option A/B packet ready; no checkpoint/corpus/compute authorization |
 | G3 learned tool competence | NOT DEMONSTRATED — model score NOT RUN; recorded-output parser scoring only |
 | G4 organism integration | NOT STARTED |

@@ -184,7 +184,7 @@ class ContaminationTests(unittest.TestCase):
             self.assertFalse(rep["release_grade"])
             self.assertEqual(rep["evaluation_class"], "DIAGNOSTIC_ONLY_UNREVIEWED_PROVENANCE")
 
-    def test_matching_review_attestation_gates_release_grade(self):
+    def test_matching_unsigned_review_record_is_consistent_but_not_release_grade(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             p, digest, plan, plan_sha, meta, corpus_digest = self._bound_fixture(tmp)
@@ -199,11 +199,84 @@ class ContaminationTests(unittest.TestCase):
                 {p.name: digest}, plan, plan_sha256=plan_sha,
                 checkpoint_meta=meta, review_attestation=review,
             )
-            self.assertEqual(rep["status"], "INDEPENDENTLY_REVIEWED_DISJOINT")
-            self.assertTrue(rep["release_grade"])
-            self.assertEqual(rep["evaluation_class"], "RELEASE_GRADE")
-            self.assertEqual(rep["independent_review"]["status"], "ATTESTED")
-            self.assertFalse(rep["independent_review"]["authenticated"])
+            self.assertEqual(rep["status"], "CHECKPOINT_BOUND_DISJOINT_REVIEW_RECORD_CONSISTENT")
+            self.assertFalse(rep["release_grade"])
+            self.assertFalse(rep["independent_review_verified"])
+            self.assertEqual(rep["evaluation_class"], "DIAGNOSTIC_ONLY_UNAUTHENTICATED_REVIEW_RECORD")
+            self.assertEqual(rep["release_grade_blocker"], "TRUSTED_REVIEW_AUTHENTICATION_UNAVAILABLE")
+            review_report = rep["independent_review"]
+            self.assertEqual(review_report["status"], "REVIEW_RECORD_CONSISTENT")
+            self.assertEqual(review_report["record_status"], "REVIEW_RECORD_CONSISTENT")
+            self.assertTrue(review_report["record_consistent"])
+            self.assertFalse(review_report["verified"])
+            self.assertFalse(review_report["authenticated"])
+            self.assertFalse(review_report["reviewer_authenticated"])
+            self.assertEqual(review_report["release_gate"], "BLOCKED")
+            self.assertIn("NOT authenticated", review_report["reason"])
+
+    def test_forged_reviewer_names_and_unsigned_approval_records_cannot_verify_review(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest, plan, plan_sha, meta, corpus_digest = self._bound_fixture(tmp)
+            variants = [
+                {},
+                {"signature": "forged-asserted-signature"},
+                {"signature": "", "public_key": "00" * 32},
+                {"reviewer_role": "independent", "authentication": "self-asserted"},
+                {"identity_verified": True, "approved": True},
+            ]
+            for extra in variants:
+                review = {
+                    "schema": "independent-dataset-review/v1",
+                    "decision": "APPROVED",
+                    "reviewer": "forged-independent-reviewer-name",
+                    "reviewed_plan_sha256": plan_sha,
+                    "reviewed_corpus_sha256": corpus_digest,
+                    **extra,
+                }
+                with self.subTest(extra=extra):
+                    rep = integrity.contamination_report(
+                        {p.name: digest}, plan, plan_sha256=plan_sha,
+                        checkpoint_meta=meta, review_attestation=review,
+                    )
+                    self.assertEqual(rep["status"], "CHECKPOINT_BOUND_DISJOINT_REVIEW_RECORD_CONSISTENT")
+                    self.assertFalse(rep["release_grade"])
+                    self.assertFalse(rep["independent_review_verified"])
+                    rr = rep["independent_review"]
+                    self.assertEqual(rr["status"], "REVIEW_RECORD_CONSISTENT")
+                    self.assertTrue(rr["record_consistent"])
+                    self.assertFalse(rr["verified"])
+                    self.assertFalse(rr["authenticated"])
+                    self.assertFalse(rr["reviewer_authenticated"])
+                    self.assertEqual(rr["release_gate"], "BLOCKED")
+
+    def test_mismatched_review_hashes_are_invalid_not_consistent(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest, plan, plan_sha, meta, corpus_digest = self._bound_fixture(tmp)
+            wrong = "f" * 64
+            for plan_hash, corpus_hash in ((wrong, corpus_digest), (plan_sha, wrong), ("bad", corpus_digest)):
+                review = {
+                    "decision": "APPROVED", "reviewer": "r",
+                    "reviewed_plan_sha256": plan_hash,
+                    "reviewed_corpus_sha256": corpus_hash,
+                }
+                rep = integrity.contamination_report(
+                    {p.name: digest}, plan, plan_sha256=plan_sha,
+                    checkpoint_meta=meta, review_attestation=review,
+                )
+                self.assertEqual(rep["status"], "CHECKPOINT_BOUND_DISJOINT")
+                self.assertFalse(rep["release_grade"])
+                self.assertEqual(rep["independent_review"]["status"], "INVALID")
+                self.assertFalse(rep["independent_review"]["record_consistent"])
+                self.assertFalse(rep["independent_review"]["verified"])
+                self.assertFalse(rep["independent_review"]["authenticated"])
+
+    def test_heldout_script_has_no_release_grade_true_path(self):
+        source = (ROOT / "scripts/eval_heldout.py").read_text(encoding="utf-8")
+        self.assertNotIn("release_grade = True", source)
+        self.assertNotIn("INDEPENDENTLY_REVIEWED", source)
+        self.assertIn("trusted independent-review authentication is not available", source)
 
     def test_mismatched_binding_and_review_fields_fail_closed(self):
         with tempfile.TemporaryDirectory() as td:

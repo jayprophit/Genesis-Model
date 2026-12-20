@@ -54,10 +54,12 @@ semantic near-duplicate review is required before sealing.
    and task completion must come from a trusted execution/runtime log or
    custodian receipt. Self-reported `steps_executed`, `timed_out`, substring
    matches and caller-supplied `output_source` are not independent proof.
-6. **Review attestation:** an independent reviewer records approved plan,
-   corpus/dataset hashes and evaluation freeze in a review record matching
-   `genesis_model/eval_integrity.py` attestation fields. Local scripts check
-   consistency; governance controls authenticity.
+6. **Review record and authentication:** an independent reviewer records
+   approved plan, corpus/dataset hashes and evaluation freeze. Local scripts
+   can establish `REVIEW_RECORD_CONSISTENT` only; `INDEPENDENT_REVIEW_VERIFIED`
+   requires a trusted mechanism establishing reviewer identity, independence
+   and approval. Until that mechanism exists, `release_grade` remains false
+   and all records are diagnostic only.
 
 ## 4. Predetermined acceptance criteria (PROPOSED — owner approval required)
 

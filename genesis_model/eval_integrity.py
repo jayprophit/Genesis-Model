@@ -8,13 +8,18 @@ The report deliberately separates four different claims:
    plan's sources.
 3. ``checkpoint_binding`` — the plan's expected shard digest and the exact plan
    file SHA-256 match the evaluated checkpoint's metadata.
-4. ``independent_review`` — a supplied review attestation matches the plan
-   hashes.  The local script can check record consistency; it cannot prove the
-   reviewer's independence or cryptographically authenticate an unsigned file.
+4. ``independent_review`` — a supplied review record's claimed reviewer and
+   hashes are consistent with the plan (``REVIEW_RECORD_CONSISTENT``), distinct
+   from independently authenticated reviewer identity, independence and
+   approval (``INDEPENDENT_REVIEW_VERIFIED``).  No trusted reviewer
+   authentication mechanism is currently available, so ``verified`` and
+   ``authenticated`` stay false and the release-grade gate remains blocked.
 
-Only a report with all four layers satisfied is ``release_grade``.  A valid
-list of hashes by itself is plan-level evidence, not release-grade provenance.
-Near-duplicate/template overlap is not inferred from hash-only plan data.
+A valid list of hashes by itself is plan-level evidence, not release-grade
+provenance.  ``release_grade`` is false until a trusted mechanism establishes
+authenticated independent review; no caller-supplied reviewer field can
+enable it.  Near-duplicate/template overlap is not inferred from hash-only
+plan data.
 """
 from __future__ import annotations
 
@@ -29,7 +34,10 @@ STATUS_PLAN_DISJOINT = "PLAN_CONTENT_DISJOINT"
 STATUS_OVERLAP = "OVERLAP_DETECTED"
 STATUS_BINDING_MISMATCH = "CHECKPOINT_BINDING_MISMATCH"
 STATUS_CHECKPOINT_BOUND = "CHECKPOINT_BOUND_DISJOINT"
-STATUS_REVIEWED = "INDEPENDENTLY_REVIEWED_DISJOINT"
+STATUS_REVIEW_RECORD_CONSISTENT = "CHECKPOINT_BOUND_DISJOINT_REVIEW_RECORD_CONSISTENT"
+REVIEW_RECORD_CONSISTENT = "REVIEW_RECORD_CONSISTENT"
+INDEPENDENT_REVIEW_VERIFIED = "INDEPENDENT_REVIEW_VERIFIED"
+TRUSTED_REVIEW_AUTHENTICATION_AVAILABLE = False
 
 
 def sha256_file(path: Path) -> str:
@@ -146,50 +154,68 @@ def checkpoint_binding_report(plan: dict | None, plan_sha256: str | None,
 
 def independent_review_report(plan: dict | None, plan_sha256: str | None,
                               review_attestation: dict | None) -> dict:
-    """Validate a supplied independent-review attestation record.
+    """Validate a supplied independent-review record's hash consistency.
 
-    The script verifies record shape and hash consistency only.  Reviewer
-    independence and authenticity of the stored attestation remain governance
-    responsibilities and are not claimed as cryptographically verified.
+    A matching record establishes ``REVIEW_RECORD_CONSISTENT`` only: the
+    claimed reviewer name and plan/corpus hashes match.  It does not establish
+    reviewer identity, independence or approval.  No trusted authentication
+    mechanism is currently implemented, so ``verified`` and ``authenticated``
+    are always false and the independent-review release gate stays blocked.
+    Fields such as signatures or role claims in caller-supplied JSON are not
+    trusted or interpreted as authentication.
     """
     base = {
         "verified": False,
-        "status": "NOT_PROVIDED",
+        "record_consistent": False,
         "authenticated": False,
-        "reason": "no independent review attestation supplied",
+        "record_status": "NOT_PROVIDED",
+        "status": "NOT_PROVIDED",
+        "authentication": "NO_TRUSTED_REVIEW_AUTHENTICATION_MECHANISM",
+        "reviewer_authenticated": False,
+        "release_gate": "BLOCKED",
+        "reason": "no independent review record supplied",
     }
     if review_attestation is None:
         return base
     if not isinstance(review_attestation, dict):
-        base["status"] = "INVALID"
-        base["reason"] = "review attestation must be an object"
+        base.update({"record_status": "INVALID", "status": "INVALID",
+                     "reason": "review record must be an object"})
         return base
     if review_attestation.get("decision") != "APPROVED":
-        base["status"] = "REJECTED"
-        base["reason"] = "review attestation decision is not APPROVED"
+        base.update({"record_status": "REJECTED", "status": "REJECTED",
+                     "reason": "review record decision is not APPROVED"})
         return base
     reviewer = review_attestation.get("reviewer")
     if not isinstance(reviewer, str) or not reviewer.strip():
-        base["status"] = "INVALID"
-        base["reason"] = "review attestation lacks reviewer identity"
+        base.update({"record_status": "INVALID", "status": "INVALID",
+                     "reason": "review record lacks claimed reviewer identity"})
         return base
     reviewed_plan = review_attestation.get("reviewed_plan_sha256")
     reviewed_corpus = review_attestation.get("reviewed_corpus_sha256")
     expected_corpus = (plan or {}).get("checkpoint_corpus_sha256")
     if not _valid_sha(reviewed_plan) or not _valid_sha(plan_sha256) or reviewed_plan.lower() != plan_sha256.lower():
-        base["status"] = "INVALID"
-        base["reason"] = "review attestation reviewed_plan_sha256 does not match plan file"
+        base.update({"record_status": "INVALID", "status": "INVALID",
+                     "reason": "review record reviewed_plan_sha256 does not match plan file"})
         return base
     if not _valid_sha(reviewed_corpus) or not _valid_sha(expected_corpus) or reviewed_corpus.lower() != expected_corpus.lower():
-        base["status"] = "INVALID"
-        base["reason"] = "review attestation reviewed_corpus_sha256 does not match plan"
+        base.update({"record_status": "INVALID", "status": "INVALID",
+                     "reason": "review record reviewed_corpus_sha256 does not match plan"})
         return base
     base.update({
-        "verified": True,
-        "status": "ATTESTED",
+        "verified": False,
+        "record_consistent": True,
         "authenticated": False,
-        "reviewer": reviewer,
-        "reason": "review record matches plan hashes; authenticity is external governance evidence",
+        "record_status": REVIEW_RECORD_CONSISTENT,
+        "status": REVIEW_RECORD_CONSISTENT,
+        "authentication": "NO_TRUSTED_REVIEW_AUTHENTICATION_MECHANISM",
+        "reviewer_authenticated": False,
+        "claimed_reviewer": reviewer,
+        "release_gate": "BLOCKED",
+        "reason": (
+            "review record hashes and claimed reviewer fields match (REVIEW_RECORD_CONSISTENT), "
+            "but independent reviewer identity/independence/approval are NOT authenticated; "
+            "no trusted review verification mechanism is available"
+        ),
     })
     return base
 
@@ -215,10 +241,11 @@ def contamination_report(heldout_hashes: dict[str, str], plan: dict | None,
         "content_disjoint": None,
         "checkpoint_binding": binding,
         "independent_review": review,
+        "independent_review_verified": False,
+        "release_grade": False,
         "heldout": heldout,
         "method": "exact_content_sha256",
         "near_duplicate_check": "not_available_without_normalized_manifest",
-        "release_grade": False,
     }
     if plan is None:
         return {
@@ -226,6 +253,7 @@ def contamination_report(heldout_hashes: dict[str, str], plan: dict | None,
             "status": STATUS_UNVERIFIED,
             "checked": False,
             "evaluation_class": "REFUSED_UNVERIFIED",
+            "release_grade_blocker": "MISSING_OR_INVALID_PLAN",
             "reason": plan_error or "training plan missing/unvalidated",
             "overlaps": [],
         }
@@ -240,6 +268,7 @@ def contamination_report(heldout_hashes: dict[str, str], plan: dict | None,
             "checked": True,
             "content_disjoint": False,
             "evaluation_class": "REFUSED_OVERLAP",
+            "release_grade_blocker": "OVERLAP_DETECTED",
             "reason": "held-out content digest appears in training plan",
             "overlaps": overlaps,
             "training_files": len(plan.get("sources", [])),
@@ -259,6 +288,7 @@ def contamination_report(heldout_hashes: dict[str, str], plan: dict | None,
             **common,
             "status": STATUS_BINDING_MISMATCH,
             "evaluation_class": "REFUSED_CHECKPOINT_BINDING_MISMATCH",
+            "release_grade_blocker": "CHECKPOINT_BINDING_MISMATCH",
             "reason": binding["reason"],
         }
     if not binding["verified"]:
@@ -266,19 +296,27 @@ def contamination_report(heldout_hashes: dict[str, str], plan: dict | None,
             **common,
             "status": STATUS_PLAN_DISJOINT,
             "evaluation_class": "DIAGNOSTIC_ONLY_PLAN_LEVEL",
+            "release_grade_blocker": "CHECKPOINT_BINDING_UNVERIFIED",
             "reason": "plan is syntactically valid and content-disjoint; checkpoint binding is unverified: " + binding["reason"],
         }
-    if not review["verified"]:
+    if review["record_consistent"]:
         return {
             **common,
-            "status": STATUS_CHECKPOINT_BOUND,
-            "evaluation_class": "DIAGNOSTIC_ONLY_UNREVIEWED_PROVENANCE",
-            "reason": "plan-to-checkpoint binding verified; independent dataset review not provided: " + review["reason"],
+            "status": STATUS_REVIEW_RECORD_CONSISTENT,
+            "evaluation_class": "DIAGNOSTIC_ONLY_UNAUTHENTICATED_REVIEW_RECORD",
+            "release_grade": False,
+            "release_grade_blocker": "TRUSTED_REVIEW_AUTHENTICATION_UNAVAILABLE",
+            "reason": (
+                "content-disjoint plan is checkpoint-bound and the review record is consistent, "
+                "but independent review is unauthenticated and release_grade is blocked: "
+                + review["reason"]
+            ),
         }
     return {
         **common,
-        "status": STATUS_REVIEWED,
-        "evaluation_class": "RELEASE_GRADE",
-        "release_grade": True,
-        "reason": "content-disjoint plan is checkpoint-bound and described by matching review attestation",
+        "status": STATUS_CHECKPOINT_BOUND,
+        "evaluation_class": "DIAGNOSTIC_ONLY_UNREVIEWED_PROVENANCE",
+        "release_grade": False,
+        "release_grade_blocker": "INDEPENDENT_REVIEW_NOT_VERIFIED",
+        "reason": "plan-to-checkpoint binding verified; independent dataset review not authenticated: " + review["reason"],
     }

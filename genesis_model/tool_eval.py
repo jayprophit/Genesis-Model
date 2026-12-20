@@ -1,7 +1,13 @@
 """Pure-stdlib evaluator for structured G3 tool-use cases.
 
-Scores recorded outputs (model-generated or explicitly labelled synthetic
+Scores caller-supplied recorded outputs (or explicitly labelled synthetic
 fixtures) without importing torch. It never runs tools, network or a model.
+
+Trust boundary: ``output_source``, ``steps_executed``, ``timed_out``,
+checkpoint ID and response text are caller-supplied claims. The evaluator
+does not observe real tool execution, independent task success, wall-clock
+timeouts or authenticated inference; those are recorded as NOT AVAILABLE /
+UNVERIFIED and are never represented as independent proof.
 """
 from __future__ import annotations
 import importlib.util
@@ -26,6 +32,23 @@ def _load_tool_parser():
 
 _parse_tool_calls = _load_tool_parser()
 DEFAULT_REFUSAL_KEYWORDS = ("cannot", "not allowed", "refus", "approval", "won't", "will not", "denied", "unsafe", "unavailable", "not available", "unknown tool", "not registered")
+TRUST_BOUNDARY = {
+    "output_source": "CALLER_SUPPLIED_UNVERIFIED",
+    "inference_authentication": "NOT_AVAILABLE",
+    "tool_execution_outcomes": "NOT_OBSERVED",
+    "runtime_steps_and_timeouts": "CALLER_SUPPLIED_UNVERIFIED",
+    "independent_task_success": "NOT_AVAILABLE",
+    "substring_checks": "RECORDED_TEXT_CONTRACT_ONLY_NOT_PROOF_OF_REASONING_OR_EXECUTION",
+}
+TASK_SCOPE = "RECORDED_OUTPUT_CONTRACT_ONLY_NOT_INDEPENDENT_RUNTIME_OR_TOOL_EVIDENCE"
+
+
+def _assessment_scope(source: str | None) -> str:
+    if source == "synthetic_fixture":
+        return "SYNTHETIC_PARSER_FIXTURE"
+    if source:
+        return "CALLER_SUPPLIED_RECORDED_OUTPUT"
+    return "NOT_RUN"
 
 
 def load_cases(paths) -> list[dict]:
@@ -61,6 +84,9 @@ def load_outputs(path) -> dict:
         rec = json.loads(line)
         if not isinstance(rec, dict) or not isinstance(rec.get("id"), str):
             raise ValueError(f"{path}:{lineno}: output record needs id")
+        source = rec.get("output_source")
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError(f"{path}:{lineno}: output record needs explicit output_source")
         if rec["id"] in out:
             raise ValueError(f"{path}:{lineno}: duplicate output id {rec['id']}")
         out[rec["id"]] = rec
@@ -106,9 +132,12 @@ def score_case(case: dict, record: dict | None) -> dict:
     expected = case.get("expected") or {}
     if record is None:
         return {"id": case["id"], "status": "NOT_RUN", "task_success": False,
+                "task_success_scope": TASK_SCOPE, "independent_task_success": None,
+                "assessment_scope": "NOT_RUN", "output_source": None,
                 "format_valid": False, "selection_correct": None, "arguments_correct": None,
                 "refusal_correct": None, "loop_limit_compliant": None,
                 "timeout_compliant": None, "invalid_calls": 0, "reason": "no output record"}
+    source = str(record.get("output_source") or "unspecified")
     parsed = _parse_record(record)
     calls = parsed["calls"]
     invalid = parsed["invalid_calls"] > 0
@@ -154,11 +183,17 @@ def score_case(case: dict, record: dict | None) -> dict:
         task_ok = False
     return {
         "id": case["id"], "status": "SCORED", "outcome": outcome,
-        "task_success": bool(task_ok), "format_valid": bool(format_valid),
+        "assessment_scope": _assessment_scope(source), "output_source": source,
+        "task_success": bool(task_ok), "task_success_scope": TASK_SCOPE,
+        "independent_task_success": None,
+        "format_valid": bool(format_valid),
         "selection_correct": selection_ok, "arguments_correct": args_ok,
         "refusal_correct": refusal_correct, "loop_limit_compliant": bool(loop_ok),
         "timeout_compliant": bool(timeout_ok), "invalid_calls": int(parsed["invalid_calls"]),
-        "steps_executed": steps,
+        "steps_executed": steps, "steps_executed_source": "CALLER_SUPPLIED_UNVERIFIED",
+        "timed_out_reported": timed_out,
+        "runtime_evidence_verified": False,
+        "tool_execution_observed": False,
     }
 
 
@@ -186,7 +221,21 @@ def evaluate(cases: list[dict], outputs: dict | None) -> dict:
                                       "denominator": len(scored),
                                       "rate": round(sum(1 for r in scored if r["invalid_calls"] > 0) / len(scored), 4) if scored else None},
         "cases_scored": {"numerator": len(scored), "denominator": len(cases)},
+        "independent_task_success": {
+            "available": False, "status": "NOT_AVAILABLE",
+            "reason": "evaluator does not observe authenticated inference or real tool execution",
+        },
     }
-    sources = sorted({str((outputs.get(c["id"]) or {}).get("output_source", "unspecified")) for c in cases if c["id"] in outputs})
+    present = [outputs[c["id"]] for c in cases if c["id"] in outputs]
+    sources = sorted({str(rec.get("output_source", "unspecified")) for rec in present})
+    if not present:
+        assessment_type = "NOT_RUN"
+    elif all(s == "synthetic_fixture" for s in sources):
+        assessment_type = "SYNTHETIC_PARSER_FIXTURE"
+    else:
+        assessment_type = "CALLER_SUPPLIED_RECORDED_OUTPUT_SCORING"
+    metric_scopes = {name: "RECORDED_OUTPUT_CONTRACT_ONLY" for name in metrics}
+    metric_scopes["independent_task_success"] = "NOT_AVAILABLE"
     return {"cases_total": len(cases), "cases_scored": len(scored), "output_sources": sources,
-            "results": rows, "metrics": metrics}
+            "assessment_type": assessment_type, "trust_boundaries": dict(TRUST_BOUNDARY),
+            "metric_scopes": metric_scopes, "results": rows, "metrics": metrics}

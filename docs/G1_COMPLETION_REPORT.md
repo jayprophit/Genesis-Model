@@ -1,5 +1,14 @@
 # Genesis G1 completion report — evaluation integrity and G3 benchmark foundation
 
+> **Assurance correction (see `docs/G1_FINAL_ASSURANCE_REPORT.md`):** the
+> 66-case test split is training-excluded but publicly committed and therefore
+> development-visible, NOT an independently blind final set. A valid plan is
+> only plan-level evidence; checkpoint binding and independent-review
+> attestation are required for `release_grade`. Evaluator caller-supplied
+> fields are explicitly untrusted, and the balanced SFT manifest note now says
+> 158 records (118 train + 40 dev). Historical sections below are preserved
+> with these corrections.
+
 **Branch:** `research/genesis-g1-tool-evaluation` from verified `1d640986bfa7a63700e9a7840a5cb331eebd2761`
 **Status:** implemented, pure-Python tests passed, historical reports preserved.
 No training, paid compute, live-provider calls, external execution, merge or
@@ -22,8 +31,9 @@ release was performed. `jayprophit/Genesis`, `Agent-Bridge`, `Pi-Agent` and
   raises.
 - `genesis_model/eval_metrics.py`: `combine_per_file_metrics` prefers raw
   `nats_total` over rounded per-file `loss`, aggregates scored tokens/bytes
-  and produces weighted loss/perplexity/bits-per-byte; empty/zero-scored rows
-  return `None` claims.
+  and produces weighted loss/perplexity/bits-per-byte; empty/unscored rows
+  with `loss: None` return `None` claims. Malformed, negative, non-finite,
+  contradictory or inconsistent zero-scored rows now raise `ValueError`.
 - **Historical metrics are not rewritten.** Existing bits-per-byte JSON figures
   (clean `local_1m` 1.638118, Week 1 gutenberg 2.119/2.496/2.870) were computed
   with the older character-count/context-token formula and are preserved as
@@ -37,13 +47,15 @@ release was performed. `jayprophit/Genesis`, `Agent-Bridge`, `Pi-Agent` and
   `VERIFIED_DISJOINT`, `OVERLAP_DETECTED`, `UNVERIFIED_MISSING_PROVENANCE`.
 - `load_training_plan` validates JSON, non-empty `sources`, and 64-hex SHA-256
   entries; missing/unreadable/malformed plans are unverified.
-- `scripts/eval_heldout.py` now refuses release-grade evaluation when
-  provenance is unverified; `--allow-unverified-diagnostic` is explicit and
-  emits `evaluation_status: UNVERIFIED_DIAGNOSTIC`, `release_grade: false` with
-  notes; overlap is always refused. Report includes status, release_grade,
-  heldout file hashes, plan error and near-duplicate limitation
-  (`exact_content_sha256`; normalized/near-duplicate checking unavailable from
-  hash-only plans).
+- `scripts/eval_heldout.py` now refuses release-grade evaluation unless plan,
+  content-disjointness, checkpoint binding (plan SHA-256 + shard digest in
+  checkpoint metadata) and matching independent-review attestation all pass;
+  `--allow-unverified-diagnostic` is explicit and emits
+  `evaluation_status: UNVERIFIED_DIAGNOSTIC`, `release_grade: false` with
+  notes; overlap and binding mismatch are refused. Report separates
+  `plan_status`, `content_disjoint`, `checkpoint_binding`,
+  `independent_review` and near-duplicate limitation (`exact_content_sha256`;
+  normalized/near-duplicate checking unavailable from hash-only plans).
 - Pure tests cover missing plan, malformed JSON/sources/hashes, renamed
   duplicate detection and valid disjoint verified plans.
 
@@ -59,7 +71,8 @@ release was performed. `jayprophit/Genesis`, `Agent-Bridge`, `Pi-Agent` and
   unavailable-tool, 1 invalid-request, 1 loop-bound. Prompts use independent
   task families/phrasing and are disjoint from historical SFT prompts and
   across dev/test; expected answers/calls live only in the private `expected`
-  field. Held-out test split is separate from dev and excluded from SFT prep.
+  field. Test split is separate from dev, excluded from SFT prep, but publicly
+  committed and therefore development-visible (not independently blind).
 - Limitation: synthetic cases verify deterministic contract behavior; they do
   not prove open-ended reasoning. Template-expansion overlap checks use prompt
   normalization/hashes; near-duplicate semantics require future manifest work.
@@ -74,9 +87,11 @@ release was performed. `jayprophit/Genesis`, `Agent-Bridge`, `Pi-Agent` and
   denominators (not only percentages). Outputs JSON + Markdown with checkpoint
   identity, output source, evaluation-set SHA-256 and per-case statuses.
 - No `--outputs` -> `MODEL_SCORE_NOT_RUN` (no checkpoint/inference claimed).
-  Synthetic fixture runs are labelled `SYNTHETIC_FIXTURE_RESULTS`; model-generated
-  runs require model_generated source. Parser-level synthetic tests are separate
-  from actual model evaluation (actual model score NOT RUN).
+  Synthetic fixture runs are labelled `SYNTHETIC_FIXTURE_RESULTS`;
+  non-synthetic caller-supplied outputs are `RECORDED_OUTPUT_RESULTS_UNVERIFIED`
+  with explicit trust boundaries (authenticated model inference/real tool
+  execution/independent task success NOT AVAILABLE). Parser-level synthetic
+  tests are separate from actual model evaluation (actual model score NOT RUN).
 
 ## 5. Task E — balanced SFT preparation (implemented)
 

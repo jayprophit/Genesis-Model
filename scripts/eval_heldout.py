@@ -1,8 +1,10 @@
 """Real held-out evaluation for a Genesis checkpoint.
 
-This replaces the earlier placeholder, which only described the split. It
-loads the checkpoint, proves that no held-out file is present in the training
-plan, and measures bits-per-byte and perplexity on text the model never saw.
+It loads the checkpoint, checks exact content-digest disjointness against the
+training plan, separates plan syntax, content-disjointness, checkpoint binding
+and independent-review attestation, and measures bits-per-byte/perplexity on
+text the model never saw. Only fully verified provenance is release-grade;
+diagnostic mode is explicit and never release-grade.
 
 Usage:
     python scripts/eval_heldout.py --checkpoint runs/local_1m_clean/genesis.pt --device cuda
@@ -10,7 +12,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -18,20 +19,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from genesis_model.checkpoint import load_checkpoint  # noqa: E402
+from genesis_model.checkpoint import inspect_checkpoint, load_checkpoint  # noqa: E402
 from genesis_model.eval import decode_throughput, perplexity  # noqa: E402
 from genesis_model.eval_metrics import combine_per_file_metrics  # noqa: E402
 from genesis_model.eval_integrity import (  # noqa: E402
-    STATUS_OVERLAP, STATUS_UNVERIFIED, STATUS_VERIFIED, contamination_report, load_training_plan,
+    STATUS_BINDING_MISMATCH, STATUS_OVERLAP, STATUS_REVIEWED, contamination_report,
+    load_training_plan, sha256_file,
 )
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def training_plan(checkpoint: Path) -> dict | None:
@@ -40,10 +34,18 @@ def training_plan(checkpoint: Path) -> dict | None:
     return plan
 
 
-def overlap_report(heldout: list[Path], plan: dict | None, plan_error: str | None = None) -> dict:
-    """Fail-closed content-digest overlap check (renamed duplicates caught)."""
+def overlap_report(heldout: list[Path], plan: dict | None, plan_error: str | None = None,
+                   *, plan_sha256: str | None = None,
+                   checkpoint_meta: dict | None = None,
+                   review_attestation: dict | None = None) -> dict:
+    """Fail-closed overlap plus plan/checkpoint/review provenance report."""
     heldout_hashes = {path.name: sha256_file(path) for path in heldout}
-    return contamination_report(heldout_hashes, plan, plan_error)
+    return contamination_report(
+        heldout_hashes, plan, plan_error,
+        plan_sha256=plan_sha256,
+        checkpoint_meta=checkpoint_meta,
+        review_attestation=review_attestation,
+    )
 
 
 def main() -> int:
@@ -57,7 +59,9 @@ def main() -> int:
     parser.add_argument("--tool-cases", action="store_true",
                         help="also measure tool-format compliance (slow on a small GPU)")
     parser.add_argument("--allow-unverified-diagnostic", action="store_true",
-                        help="explicit diagnostic-only override when training plan provenance is missing; output is UNVERIFIED and never release-grade")
+                        help="explicit diagnostic-only override when plan/checkpoint/review provenance is incomplete; output is UNVERIFIED and never release-grade")
+    parser.add_argument("--review-attestation", default=None,
+                        help="optional JSON independent-review record matching plan/corpus hashes (local governance evidence, not cryptographically authenticated here)")
     parser.add_argument("--output", default=None)
     args = parser.parse_args()
 
@@ -69,25 +73,44 @@ def main() -> int:
     if not files:
         raise SystemExit(f"no held-out text files in {heldout_dir}")
 
-    plan, plan_error = load_training_plan(checkpoint.parent / "local_plan.json")
-    overlap = overlap_report(files, plan, plan_error)
+    plan_path = checkpoint.parent / "local_plan.json"
+    plan, plan_error = load_training_plan(plan_path)
+    plan_sha256 = sha256_file(plan_path) if plan_path.exists() else None
+    checkpoint_meta = inspect_checkpoint(checkpoint).get("meta", {})
+    review_attestation = None
+    if args.review_attestation:
+        try:
+            review_attestation = json.loads(Path(args.review_attestation).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"unreadable review attestation: {type(exc).__name__}") from exc
+    overlap = overlap_report(
+        files, plan, plan_error,
+        plan_sha256=plan_sha256,
+        checkpoint_meta=checkpoint_meta,
+        review_attestation=review_attestation,
+    )
     if overlap["status"] == STATUS_OVERLAP:
         raise SystemExit(
             "OVERLAP_DETECTED: refusing held-out evaluation; these files are in the training plan: "
             + ", ".join(overlap["overlaps"])
         )
-    if overlap["status"] == STATUS_UNVERIFIED:
+    if overlap["status"] == STATUS_BINDING_MISMATCH:
+        raise SystemExit(
+            "CHECKPOINT_BINDING_MISMATCH: refusing evaluation; "
+            + str(overlap.get("reason", "plan does not belong to checkpoint"))
+        )
+    if not overlap["release_grade"]:
         if not args.allow_unverified_diagnostic:
             raise SystemExit(
-                "UNVERIFIED_MISSING_PROVENANCE: refusing release-grade held-out evaluation ("
-                + str(overlap.get("reason", "missing training plan"))
-                + "). Supply a valid local_plan.json with source sha256 values or pass "
-                "--allow-unverified-diagnostic for a clearly unverified diagnostic run."
+                f"{overlap['status']}: refusing release-grade held-out evaluation ("
+                + str(overlap.get("reason", "incomplete provenance"))
+                + "). Supply a checkpoint-bound local_plan.json and matching independent-review "
+                "attestation, or pass --allow-unverified-diagnostic for a clearly diagnostic run."
             )
         evaluation_status = "UNVERIFIED_DIAGNOSTIC"
         release_grade = False
-    elif overlap["status"] == STATUS_VERIFIED:
-        evaluation_status = STATUS_VERIFIED
+    elif overlap["status"] == STATUS_REVIEWED:
+        evaluation_status = overlap["status"]
         release_grade = True
     else:
         raise SystemExit("unknown contamination status: " + str(overlap.get("status")))
@@ -125,9 +148,11 @@ def main() -> int:
             "steps": meta.steps,
             "tokens_seen": meta.tokens_seen,
             "corpus_sha256": meta.corpus_sha256,
+            "training_plan_sha256": meta.training_plan_sha256,
         },
         "evaluation_status": evaluation_status,
         "release_grade": release_grade,
+        "provenance": overlap,
         "overlap": overlap,
         "heldout_files": [path.name for path in files],
         "per_file": per_file,
@@ -139,6 +164,7 @@ def main() -> int:
             "Combined metrics weight each file's scored blocks by scored tokens (no capped first-file-only combined pass).",
             "Bits-per-byte counts exact UTF-8 bytes of scored prediction targets (context token excluded); metric_version utf8-target-bytes-v2.",
             "Exact content-digest overlap is checked; near-duplicate/template overlap is not inferred from hash-only plan data.",
+            "Release-grade provenance requires a syntactically valid plan, verified content-disjointness, verified plan-to-checkpoint binding, and a matching independent-review attestation; the local script validates attestation consistency, not reviewer independence.",
             "This is a small local model (see parameters above); the numbers are a baseline, not a product claim.",
         ],
     }

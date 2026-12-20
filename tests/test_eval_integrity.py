@@ -74,14 +74,17 @@ class ByteAccountingTests(unittest.TestCase):
         self.assertAlmostEqual(out["perplexity"], round(math.exp(nats / 200), 4), places=4)
         self.assertAlmostEqual(out["bits_per_byte"], round(nats / math.log(2) / 600, 6), places=6)
 
-    def test_combine_empty_and_zero_scored_rows_are_none_not_zero_claim(self):
-        for rows in ({}, {"x": {"tokens": 3, "bytes": 0, "loss": None, "scored_tokens": 0}},
-                     {"x": {"tokens": 3, "bytes": 0, "loss": 0.0, "scored_tokens": 0}}):
+    def test_combine_empty_and_unscored_rows_are_none_but_zero_loss_row_rejected(self):
+        for rows in ({}, {"x": {"tokens": 3, "bytes": 0, "loss": None, "scored_tokens": 0}}):
             out = metrics.combine_per_file_metrics(rows)
             self.assertEqual(out["scored_tokens"], 0)
             self.assertIsNone(out["loss"])
             self.assertIsNone(out["perplexity"])
             self.assertIsNone(out["bits_per_byte"])
+        with self.assertRaises(ValueError):
+            metrics.combine_per_file_metrics(
+                {"x": {"tokens": 3, "bytes": 0, "loss": 0.0, "scored_tokens": 0}}
+            )
 
 
 class ContaminationTests(unittest.TestCase):
@@ -122,26 +125,151 @@ class ContaminationTests(unittest.TestCase):
             rep = integrity.contamination_report({p.name: digest}, plan)
             self.assertEqual(rep["status"], "OVERLAP_DETECTED")
             self.assertFalse(rep["release_grade"])
+            self.assertFalse(rep["content_disjoint"])
             self.assertEqual(rep["overlaps"], ["renamed_copy.txt"])
             self.assertEqual(rep["method"], "exact_content_sha256")
             self.assertIn("near_duplicate_check", rep)
 
-    def test_valid_disjoint_plan_is_verified_disjoint(self):
+    def test_valid_disjoint_plan_only_is_not_release_grade(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             p, digest = self._file(tmp, "held.txt", b"held text")
             other = hashlib.sha256(b"train text").hexdigest()
             plan = {"sources": [{"path": "train.txt", "sha256": other}], "excluded_files": ["held.txt"]}
             rep = integrity.contamination_report({p.name: digest}, plan)
-            self.assertEqual(rep["status"], "VERIFIED_DISJOINT")
+            self.assertEqual(rep["status"], "PLAN_CONTENT_DISJOINT")
             self.assertTrue(rep["checked"])
-            self.assertTrue(rep["release_grade"])
+            self.assertTrue(rep["content_disjoint"])
+            self.assertEqual(rep["plan_status"], "VALID")
+            self.assertFalse(rep["release_grade"])
+            self.assertEqual(rep["checkpoint_binding"]["status"], "NOT_PROVIDED")
+            self.assertEqual(rep["independent_review"]["status"], "NOT_PROVIDED")
             self.assertEqual(rep["overlaps"], [])
             # Loader accepts the valid in-memory plan when written to disk.
             (tmp / "local_plan.json").write_text(json.dumps(plan), encoding="utf-8")
             loaded, err = integrity.load_training_plan(tmp / "local_plan.json")
             self.assertIsNone(err)
             self.assertEqual(loaded["sources"][0]["sha256"], other)
+
+    def _bound_fixture(self, tmp: Path):
+        p, digest = self._file(tmp, "held.txt", b"held text")
+        other = hashlib.sha256(b"train text").hexdigest()
+        corpus_digest = hashlib.sha256(b"shard bytes").hexdigest()
+        plan = {
+            "schema": "genesis-training-plan/v2",
+            "sources": [{"path": "train.txt", "sha256": other}],
+            "excluded_files": ["held.txt"],
+            "checkpoint_corpus_sha256": corpus_digest,
+        }
+        plan_path = tmp / "local_plan.json"
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        plan_sha = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+        meta = {"corpus_sha256": corpus_digest, "training_plan_sha256": plan_sha}
+        (tmp / "local_plan.json").write_bytes(plan_path.read_bytes())
+        loaded, err = integrity.load_training_plan(plan_path)
+        self.assertIsNone(err)
+        return p, digest, loaded, plan_sha, meta, corpus_digest
+
+    def test_checkpoint_binding_verified_but_unreviewed_is_diagnostic_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest, plan, plan_sha, meta, _ = self._bound_fixture(tmp)
+            rep = integrity.contamination_report(
+                {p.name: digest}, plan, plan_sha256=plan_sha, checkpoint_meta=meta
+            )
+            self.assertEqual(rep["checkpoint_binding"]["status"], "VERIFIED")
+            self.assertTrue(rep["checkpoint_binding"]["verified"])
+            self.assertEqual(rep["independent_review"]["status"], "NOT_PROVIDED")
+            self.assertEqual(rep["status"], "CHECKPOINT_BOUND_DISJOINT")
+            self.assertFalse(rep["release_grade"])
+            self.assertEqual(rep["evaluation_class"], "DIAGNOSTIC_ONLY_UNREVIEWED_PROVENANCE")
+
+    def test_matching_review_attestation_gates_release_grade(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest, plan, plan_sha, meta, corpus_digest = self._bound_fixture(tmp)
+            review = {
+                "schema": "independent-dataset-review/v1",
+                "decision": "APPROVED",
+                "reviewer": "independent-reviewer",
+                "reviewed_plan_sha256": plan_sha,
+                "reviewed_corpus_sha256": corpus_digest,
+            }
+            rep = integrity.contamination_report(
+                {p.name: digest}, plan, plan_sha256=plan_sha,
+                checkpoint_meta=meta, review_attestation=review,
+            )
+            self.assertEqual(rep["status"], "INDEPENDENTLY_REVIEWED_DISJOINT")
+            self.assertTrue(rep["release_grade"])
+            self.assertEqual(rep["evaluation_class"], "RELEASE_GRADE")
+            self.assertEqual(rep["independent_review"]["status"], "ATTESTED")
+            self.assertFalse(rep["independent_review"]["authenticated"])
+
+    def test_mismatched_binding_and_review_fields_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest, plan, plan_sha, meta, corpus_digest = self._bound_fixture(tmp)
+            wrong = "0" * 64
+            cases = [
+                (meta, None, "CHECKPOINT_BOUND_DISJOINT"),
+                ({**meta, "corpus_sha256": wrong}, None, "CHECKPOINT_BINDING_MISMATCH"),
+                ({**meta, "training_plan_sha256": wrong}, None, "CHECKPOINT_BINDING_MISMATCH"),
+                ({"corpus_sha256": corpus_digest}, None, "PLAN_CONTENT_DISJOINT"),
+                (meta, {"decision": "APPROVED", "reviewer": "r",
+                        "reviewed_plan_sha256": wrong, "reviewed_corpus_sha256": corpus_digest},
+                 "CHECKPOINT_BOUND_DISJOINT"),
+                (meta, {"decision": "REJECTED", "reviewer": "r",
+                        "reviewed_plan_sha256": plan_sha, "reviewed_corpus_sha256": corpus_digest},
+                 "CHECKPOINT_BOUND_DISJOINT"),
+                (meta, {"decision": "APPROVED", "reviewer": " ",
+                        "reviewed_plan_sha256": plan_sha, "reviewed_corpus_sha256": corpus_digest},
+                 "CHECKPOINT_BOUND_DISJOINT"),
+            ]
+            for checkpoint_meta, review, expected in cases:
+                rep = integrity.contamination_report(
+                    {p.name: digest}, plan, plan_sha256=plan_sha,
+                    checkpoint_meta=checkpoint_meta, review_attestation=review,
+                )
+                self.assertEqual(rep["status"], expected)
+                self.assertFalse(rep["release_grade"])
+
+    def test_plan_binding_without_checkpoint_binding_field_stays_plan_level(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest = self._file(tmp, "held.txt", b"held text")
+            other = hashlib.sha256(b"train text").hexdigest()
+            (tmp / "local_plan.json").write_text(
+                json.dumps({"sources": [{"path": "train.txt", "sha256": other}]}),
+                encoding="utf-8",
+            )
+            plan, err = integrity.load_training_plan(tmp / "local_plan.json")
+            self.assertIsNone(err)
+            plan_sha = hashlib.sha256((tmp / "local_plan.json").read_bytes()).hexdigest()
+            meta = {"corpus_sha256": "a" * 64, "training_plan_sha256": plan_sha}
+            rep = integrity.contamination_report(
+                {p.name: digest}, plan, plan_sha256=plan_sha, checkpoint_meta=meta
+            )
+            self.assertEqual(rep["status"], "PLAN_CONTENT_DISJOINT")
+            self.assertFalse(rep["release_grade"])
+            self.assertEqual(rep["checkpoint_binding"]["status"], "UNVERIFIED")
+
+    def test_invalid_optional_plan_fields_are_unverified(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p, digest = self._file(tmp, "held.txt", b"held")
+            base = {"sources": [{"path": "x", "sha256": digest}]}
+            for extra in ({"checkpoint_corpus_sha256": "bad"},
+                          {"excluded_files": "not-a-list"},
+                          {"schema": 3},
+                          {"tokenizer_sha256": "zz"}):
+                plan = {**base, **extra}
+                (tmp / "p.json").write_text(json.dumps(plan), encoding="utf-8")
+                loaded, err = integrity.load_training_plan(tmp / "p.json")
+                self.assertIsNone(loaded)
+                self.assertIsNotNone(err)
+                rep = integrity.contamination_report({p.name: digest}, loaded, err)
+                self.assertEqual(rep["status"], "UNVERIFIED_MISSING_PROVENANCE")
+                self.assertFalse(rep["release_grade"])
 
 
 if __name__ == "__main__":

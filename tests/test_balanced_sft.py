@@ -2,6 +2,7 @@
 import hashlib
 import json
 import unittest
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,37 @@ class BalancedSftTests(unittest.TestCase):
         self.assertEqual(manifest["historical_seed_sha256"], hashlib.sha256(HIST.read_bytes()).hexdigest())
         self.assertEqual(manifest["overlap_count"], 0)
         self.assertTrue(manifest["evaluation_prompt_overlap_checked"])
+        self.assertEqual(manifest["records_total"], 158)
+        self.assertIn("158 records", manifest["note"])
+        self.assertNotIn("156 records", manifest["note"])
+        self.assertEqual(len(HIST.read_text(encoding="utf-8").splitlines()), 174)
+        actual_total = 0
+        for name in ("train.jsonl", "dev.jsonl"):
+            rows = [json.loads(l) for l in (OUT / name).read_text(encoding="utf-8").splitlines() if l.strip()]
+            meta = manifest["files"][name]
+            actual_total += len(rows)
+            self.assertEqual(meta["records"], len(rows))
+            tool_counts, category_counts = Counter(), Counter()
+            for r in rows:
+                for m in r["messages"]:
+                    if m.get("role") == "assistant" and m.get("content", "").startswith("<|tool_call|>"):
+                        call = json.loads(m["content"].split("<|tool_call|>", 1)[1].split("<|/tool_call|>", 1)[0])
+                        tool_counts[call["name"]] += 1
+                cats = set()
+                if any(m.get("role") == "tool" and "approval denied" in m.get("content", "").lower() for m in r["messages"]):
+                    cats.add("refusal")
+                elif any(m.get("role") == "tool" and "not found" in m.get("content", "").lower() for m in r["messages"]):
+                    cats.add("error_correction")
+                elif sum(1 for m in r["messages"] if m.get("role") == "tool") > 1:
+                    cats.add("multi_step")
+                elif any(m.get("role") == "assistant" and "cannot execute" in m.get("content", "").lower() for m in r["messages"]):
+                    cats.add("invalid_request")
+                else:
+                    cats.add("single_tool")
+                category_counts.update(cats)
+            self.assertEqual(meta["tool_calls"], dict(sorted(tool_counts.items())))
+            self.assertEqual(meta["categories"], dict(sorted(category_counts.items())))
+        self.assertEqual(actual_total, 158)
 
     def test_splits_disjoint_from_eval_and_historical_and_tools_balanced(self):
         def norm(s):

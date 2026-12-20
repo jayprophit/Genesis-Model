@@ -1,5 +1,13 @@
 # G2 bounded training decision proposal (NOT AUTHORIZED / NOT RUN)
 
+> **Read with `docs/G2_AUTHORIZATION_PACKET.md` (current decision request).**
+> This file is the earlier historical proposal; the packet gives the
+> mutually exclusive Option A (resume accessible checkpoint) and Option B
+> (clean from-scratch baseline) with required hashes, budgets, stop/rollback
+> and unresolved decisions. The 66-case public test split is development-visible
+> (training-excluded but not independently blind); no ≥100-case sealed final
+> set exists yet.
+
 Status: proposal only. No extended training, paid compute, checkpoint download,
 live provider or external execution is authorized. Historical checkpoints/data
 are not in the repository (CHECKPOINT NOT ACCESSIBLE).
@@ -26,7 +34,8 @@ are not in the repository (CHECKPOINT NOT ACCESSIBLE).
   all 7 tools, multi-step/refusal/error/invalid categories; prompt hashes
   disjoint from historical seed and from `data/eval/tool_use_v1_*`.
 - Held-out test split `data/eval/tool_use_v1_test.jsonl` (66 cases) is
-  withheld from SFT; never train on `data/eval/*`. Before training, add
+  training-excluded but publicly committed/development-visible, not
+  independently blind; never train on `data/eval/*`. Before training, add
   manifest hash/provenance locking and rerun overlap audit including any newly
   expanded prompts. 158 records is a small preparation set, not proof of
   sufficient training scale; expansion requires a documented generator/manifest.

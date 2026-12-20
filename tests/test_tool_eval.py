@@ -71,6 +71,17 @@ class ToolEvalDatasetTests(unittest.TestCase):
                     train_prompts.add(" ".join(str(m.get("content", "")).lower().split()))
         self.assertFalse({c["prompt"].strip().lower() for c in cases} & train_prompts)
 
+    def test_manifest_keeps_test_split_training_excluded_but_not_blind(self):
+        manifest = json.loads((ROOT / "data/eval/tool_use_v1_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["splits"], {"dev": 66, "test": 66})
+        self.assertEqual(
+            manifest["evaluation_role"]["test"],
+            "TRAINING_EXCLUDED_DEVELOPMENT_VISIBLE_TEST_NOT_INDEPENDENTLY_BLIND",
+        )
+        self.assertIs(manifest["blind_final_split_exists"], False)
+        for name, meta in manifest["files"].items():
+            import hashlib
+            self.assertEqual(hashlib.sha256((ROOT / "data/eval" / name).read_bytes()).hexdigest(), meta["sha256"])
     def test_synthetic_golden_outputs_score_all_cases_and_invalid_calls_fail(self):
         paths = [ROOT / "data/eval/tool_use_v1_dev.jsonl", ROOT / "data/eval/tool_use_v1_test.jsonl"]
         cases = tool_eval.load_cases(paths)
@@ -104,6 +115,35 @@ class ToolEvalDatasetTests(unittest.TestCase):
         self.assertEqual(missing["status"], "NOT_RUN")
         self.assertFalse(missing["task_success"])
 
+
+    def test_trust_boundaries_explicit_and_output_source_required(self):
+        cases = tool_eval.load_cases([ROOT / "data/eval/tool_use_v1_dev.jsonl"])
+        rows = _golden_outputs(cases)
+        for row in rows:
+            row["output_source"] = "model_generated"
+        outputs = {r["id"]: r for r in rows}
+        report = tool_eval.evaluate(cases, outputs)
+        self.assertEqual(report["assessment_type"], "CALLER_SUPPLIED_RECORDED_OUTPUT_SCORING")
+        self.assertEqual(report["trust_boundaries"]["inference_authentication"], "NOT_AVAILABLE")
+        self.assertEqual(report["trust_boundaries"]["tool_execution_outcomes"], "NOT_OBSERVED")
+        self.assertFalse(report["metrics"]["independent_task_success"]["available"])
+        row = report["results"][0]
+        self.assertEqual(row["task_success_scope"],
+                         "RECORDED_OUTPUT_CONTRACT_ONLY_NOT_INDEPENDENT_RUNTIME_OR_TOOL_EVIDENCE")
+        self.assertIsNone(row["independent_task_success"])
+        self.assertFalse(row["runtime_evidence_verified"])
+        self.assertFalse(row["tool_execution_observed"])
+        self.assertEqual(row["steps_executed_source"], "CALLER_SUPPLIED_UNVERIFIED")
+        with tempfile.TemporaryDirectory() as td:
+            outpath = Path(td) / "outputs.jsonl"
+            bad = dict(rows[0])
+            bad.pop("output_source", None)
+            outpath.write_text(json.dumps(bad) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                tool_eval.load_outputs(outpath)
+            with self.assertRaises(ValueError):
+                cli.build_report([ROOT / "data/eval/tool_use_v1_dev.jsonl"], outpath, checkpoint_id="claimed-ckpt")
+
     def test_cli_not_run_without_outputs_and_synthetic_report_with_fixture(self):
         cases = [ROOT / "data/eval/tool_use_v1_dev.jsonl"]
         rep = cli.build_report(cases)
@@ -118,10 +158,23 @@ class ToolEvalDatasetTests(unittest.TestCase):
             self.assertEqual(rep2["status"], "SYNTHETIC_FIXTURE_RESULTS")
             self.assertEqual(rep2["cases_scored"], len(loaded))
             self.assertEqual(rep2["metrics"]["task_success"]["numerator"], len(loaded))
+            self.assertFalse(rep2["checkpoint_id_authenticated"])
+            self.assertEqual(rep2["trust_boundaries"]["runtime_steps_and_timeouts"], "CALLER_SUPPLIED_UNVERIFIED")
             md = cli.make_markdown(rep2)
             self.assertIn("SYNTHETIC_FIXTURE_RESULTS", md)
             self.assertIn("Evaluation-set SHA-256", md)
             self.assertIn("Numerator", md)
+            self.assertIn("Trust boundaries", md)
+            # Claiming model_generated in caller-supplied JSON is explicitly not authenticated.
+            labeled = Path(td) / "labeled.jsonl"
+            rows = _golden_outputs(loaded)
+            for r in rows:
+                r["output_source"] = "model_generated"
+            labeled.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            rep3 = cli.build_report(cases, labeled, checkpoint_id="claimed-ckpt")
+            self.assertEqual(rep3["status"], "RECORDED_OUTPUT_RESULTS_UNVERIFIED")
+            self.assertEqual(rep3["assessment_type"], "CALLER_SUPPLIED_RECORDED_OUTPUT_SCORING")
+            self.assertFalse(rep3["checkpoint_id_authenticated"])
 
 
 if __name__ == "__main__":

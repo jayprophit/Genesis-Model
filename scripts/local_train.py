@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from genesis_model.checkpoint import corpus_digest  # noqa: E402
 from genesis_model.config import PRESETS, ModelConfig  # noqa: E402
 from genesis_model.corpus import (  # noqa: E402
     corpus_manifest,
@@ -274,9 +275,23 @@ def main() -> int:
         notes=f"local-first run: {args.preset}",
     )
 
+    shard_file_sha = hashlib.sha256(shard_path.read_bytes()).hexdigest()
     plan = {
+        "schema": "genesis-training-plan/v2",
         "preset": args.preset,
         "d_model": preset.d_model,
+        # Provenance binding fields consumed by eval_integrity:
+        # checkpoint_corpus_sha256 mirrors CheckpointMeta.corpus_sha256
+        # (corpus_digest of the token shard); the exact plan file hash is
+        # recorded in CheckpointMeta.training_plan_sha256 after writing.
+        "corpus_digest": _corpus_digest(current_sources),
+        "checkpoint_corpus_sha256": corpus_digest([shard_path]),
+        "shard_sha256": shard_file_sha,
+        "tokenizer_sha256": hashlib.sha256(tokenizer_path.read_bytes()).hexdigest(),
+        "shard_manifest_sha256": (
+            hashlib.sha256(shard_manifest_path.read_bytes()).hexdigest()
+            if shard_manifest_path.exists() else None
+        ),
         # These describe the SHARD, because corpus_tokens describes the shard.
         # The old version re-enumerated the corpus folder here, so a run that
         # reused an older shard wrote a plan claiming a corpus it had never
@@ -298,7 +313,9 @@ def main() -> int:
         "excluded_files": [str(path) for path in excluded],
         "sources": current_sources,
     }
-    (out / "local_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    plan_path = out / "local_plan.json"
+    plan_path.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    config.training_plan_sha256 = hashlib.sha256(plan_path.read_bytes()).hexdigest()
     print(json.dumps({k: plan[k] for k in (
         "preset", "corpus_bytes", "corpus_tokens", "target_tokens",
         "tokens_per_step", "steps", "batch_size", "seq_len", "device", "vocab_size",

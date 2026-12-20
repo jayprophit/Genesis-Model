@@ -10,7 +10,7 @@
   "evaluation_prompt_overlap_checked": true,
   "overlap_count": 0,
   "split_policy": "train/dev disjoint; data/eval/tool_use_v1_* withheld from SFT and excluded by prompt hash",
-  "note": "156 records are a small inspectable preparation corpus, not proof of sufficient training scale.",
+  "note": "158 records (118 train + 40 dev) are a small inspectable preparation corpus, not proof of sufficient training scale.",
   "files": {
     "train.jsonl": {
       "sha256": "9ab7d998b9a109ef202a5a7594562d60ed0fb47c135ad8de4efab360d879d0af",
@@ -52,5 +52,6 @@
         "single_tool": 28
       }
     }
-  }
+  },
+  "records_total": 158
 }

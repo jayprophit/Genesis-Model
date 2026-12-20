@@ -321,8 +321,15 @@ def main() -> None:
         "files": paths,
         "evaluation_answers_in_prompt": False,
         "historical_sft_overlap_check": {"checked": TRAIN_SFT.exists(), "overlaps": 0},
-        "notes": ["Test split is withheld from SFT preparation; do not train on data/eval files.",
-                  "Prompt templates are independent of SFT templates; verify no overlap before training."],
+        "evaluation_role": {
+            "dev": "DEVELOPMENT_VISIBLE",
+            "test": "TRAINING_EXCLUDED_DEVELOPMENT_VISIBLE_TEST_NOT_INDEPENDENTLY_BLIND",
+        },
+        "blind_final_split_exists": False,
+        "independent_final_evaluation_protocol": "docs/INDEPENDENT_FINAL_EVAL_PROTOCOL.md",
+        "notes": ["The 66-case test split is training-excluded but publicly committed and therefore development-visible; it is not an independently blind final benchmark.",
+                  "Do not train on data/eval files; prompt templates are independent of SFT templates; verify no overlap before training.",
+                  "A genuinely withheld >=100-case final set does not yet exist and must be secured independently under the final-evaluation protocol."],
     }
     (OUT_DIR / "tool_use_v1_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"total_cases": manifest["total_cases"], "splits": manifest["splits"], "files": paths}, indent=2))

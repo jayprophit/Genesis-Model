@@ -181,7 +181,8 @@ def main() -> None:
         "evaluation_prompt_overlap_checked": bool(eval_prompts),
         "overlap_count": 0,
         "split_policy": "train/dev disjoint; data/eval/tool_use_v1_* withheld from SFT and excluded by prompt hash",
-        "note": "156 records are a small inspectable preparation corpus, not proof of sufficient training scale.",
+        "records_total": sum(meta["records"] for meta in files.values()),
+        "note": "158 records (118 train + 40 dev) are a small inspectable preparation corpus, not proof of sufficient training scale.",
         "files": files,
     }
     (outdir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

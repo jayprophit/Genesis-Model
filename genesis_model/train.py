@@ -82,6 +82,7 @@ class TrainConfig:
     tokenizer_path: str | None = None
     model: ModelConfig = field(default_factory=lambda: ModelConfig())
     notes: str = ""
+    training_plan_sha256: str = ""
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -407,6 +408,7 @@ def _save(model, tokenizer, config, out_dir, history, tokens_seen, digest, *, st
         steps=steps,
         tokens_seen=tokens_seen,
         corpus_sha256=digest,
+        training_plan_sha256=getattr(config, "training_plan_sha256", ""),
         training_history=history,
         notes=config.notes or "Genesis seed training run",
     )

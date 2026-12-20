@@ -38,6 +38,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-          python -m pip install pytest
+          python -m pip install numpy pytest
       - name: Run full existing and new pytest suite
         run: python -m pytest tests -q

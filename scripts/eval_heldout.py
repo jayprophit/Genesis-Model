@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 from genesis_model.checkpoint import load_checkpoint  # noqa: E402
 from genesis_model.eval import decode_throughput, perplexity  # noqa: E402
+from genesis_model.eval_metrics import combine_per_file_metrics  # noqa: E402
 
 
 def sha256_file(path: Path) -> str:
@@ -111,14 +112,10 @@ def main() -> int:
             ),
         }
 
-    combined = "\n\n".join(path.read_text(encoding="utf-8", errors="replace") for path in files)
-    combined_metrics = perplexity(
-        model,
-        tokenizer,
-        combined,
-        block_size=args.block_size,
-        max_blocks=max_blocks,
-    )
+    # Aggregate the per-file rows by scored-token weight. A second capped
+    # combined pass would score only the first file's blocks when --max-blocks
+    # is set, mislabelling the combined row as all held-out files.
+    combined_metrics = combine_per_file_metrics(per_file)
 
     report = {
         "checkpoint": str(checkpoint),
@@ -138,6 +135,7 @@ def main() -> int:
         "notes": [
             "Perplexity is comparable only on the same tokenizer and the same held-out text.",
             "The overlap check compares content digests, not file names.",
+            "Combined metrics weight each file's scored blocks by scored tokens (no capped first-file-only combined pass).",
             "This is a small local model (see parameters above); the numbers are a baseline, not a product claim.",
         ],
     }

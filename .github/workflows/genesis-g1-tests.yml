@@ -1,0 +1,43 @@
+name: genesis-g1-tests
+on:
+  push:
+    branches: [research/genesis-g1-tool-evaluation]
+  pull_request:
+    branches: [research/genesis-g1-tool-evaluation]
+jobs:
+  stdlib:
+    name: pure-stdlib evaluator tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run pure-stdlib tests
+        run: >-
+          python -m unittest tests.test_eval_metrics tests.test_eval_integrity
+          tests.test_tool_eval tests.test_balanced_sft -q
+      - name: Verify CLI not-run status without outputs
+        run: |
+          python scripts/eval_tool_cases.py --cases data/eval/tool_use_v1_dev.jsonl data/eval/tool_use_v1_test.jsonl --out-json /tmp/eval.json --out-md /tmp/eval.md > /dev/null
+          python - <<'PY'
+          import json
+          r=json.load(open('/tmp/eval.json'))
+          assert r['status']=='MODEL_SCORE_NOT_RUN', r['status']
+          print('MODEL_SCORE_NOT_RUN confirmed; cases', r['evaluation_set']['total_cases'])
+          PY
+  torch-tests:
+    name: existing model tests with CPU torch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU torch and pytest (no training, no external service)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install pytest
+      - name: Run full existing and new pytest suite
+        run: python -m pytest tests -q

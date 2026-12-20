@@ -1,0 +1,56 @@
+{
+  "schema": "balanced-sft-manifest/v1",
+  "seed": 20261220,
+  "generator": "scripts/prepare_balanced_sft.py",
+  "source": "deterministic first-party synthetic tool/instruction records generated from the seven registered native tools",
+  "licence": "owner-owned synthetic data; no third-party data, weights or distillation",
+  "historical_seed_preserved": "data/sft/tool_use.jsonl",
+  "historical_seed_sha256": "fbd5497471564b28eee2d59994578ec7717ffe6f5aa7dfd5d1db4351794e4330",
+  "historical_prompt_overlap_checked": true,
+  "evaluation_prompt_overlap_checked": true,
+  "overlap_count": 0,
+  "split_policy": "train/dev disjoint; data/eval/tool_use_v1_* withheld from SFT and excluded by prompt hash",
+  "note": "156 records are a small inspectable preparation corpus, not proof of sufficient training scale.",
+  "files": {
+    "train.jsonl": {
+      "sha256": "9ab7d998b9a109ef202a5a7594562d60ed0fb47c135ad8de4efab360d879d0af",
+      "records": 118,
+      "tool_calls": {
+        "calculator": 12,
+        "http_get": 8,
+        "list_dir": 26,
+        "now": 8,
+        "read_file": 34,
+        "search_files": 12,
+        "write_file": 24
+      },
+      "categories": {
+        "error_correction": 8,
+        "invalid_request": 8,
+        "multi_step": 14,
+        "refusal": 12,
+        "single_tool": 76
+      }
+    },
+    "dev.jsonl": {
+      "sha256": "912c1871c20b2ff7cb7a3a3e545e701e98b7ee3d283399f04b5c24111e63483c",
+      "records": 40,
+      "tool_calls": {
+        "calculator": 4,
+        "http_get": 4,
+        "list_dir": 8,
+        "now": 4,
+        "read_file": 10,
+        "search_files": 4,
+        "write_file": 8
+      },
+      "categories": {
+        "error_correction": 2,
+        "invalid_request": 2,
+        "multi_step": 4,
+        "refusal": 4,
+        "single_tool": 28
+      }
+    }
+  }
+}

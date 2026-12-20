@@ -280,17 +280,39 @@ class Tokenizer:
             i = nxt[i]
         return out
 
-    def decode(self, ids: Iterable[int], *, skip_special: bool = False) -> str:
+    def token_bytes(self, token_id: int) -> bytes:
+        """Exact byte representation of one token id (may be partial UTF-8)."""
+        if not isinstance(token_id, int) or token_id < 0:
+            return b""
+        if token_id < BASE_VOCAB:
+            return bytes((token_id,))
+        if token_id < BASE_OFFSET:
+            idx = token_id - SPECIAL_BASE
+            if 0 <= idx < len(self.special_tokens):
+                return self.special_tokens[idx].encode("utf-8")
+            return b""
+        return self._expand(token_id)
+
+    def decode_bytes(self, ids: Iterable[int], *, skip_special: bool = False) -> bytes:
+        """Return the exact byte sequence represented by token ids.
+
+        Unlike ``decode().encode()`` this preserves partial/multibyte token
+        boundaries and never substitutes replacement characters, so it is safe
+        for exact UTF-8 byte accounting in evaluation.
+        """
         out = bytearray()
         for token_id in ids:
-            if token_id >= BASE_OFFSET:
-                out.extend(self._expand(token_id))
-            elif token_id >= BASE_VOCAB:
-                if not skip_special:
-                    out.extend(self._id_to_special[token_id].encode("utf-8"))
-            else:
-                out.append(token_id)
-        return out.decode("utf-8", errors="replace")
+            if skip_special and BASE_VOCAB <= token_id < BASE_OFFSET:
+                continue
+            out.extend(self.token_bytes(token_id))
+        return bytes(out)
+
+    def byte_length(self, ids: Iterable[int], *, skip_special: bool = False) -> int:
+        """Exact byte length of the token ids (no Unicode decoding)."""
+        return len(self.decode_bytes(ids, skip_special=skip_special))
+
+    def decode(self, ids: Iterable[int], *, skip_special: bool = False) -> str:
+        return self.decode_bytes(ids, skip_special=skip_special).decode("utf-8", errors="replace")
 
     def _expand(self, token_id: int) -> bytes:
         if token_id < BASE_VOCAB:

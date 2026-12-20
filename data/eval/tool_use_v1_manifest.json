@@ -1,0 +1,30 @@
+{
+  "schema": "tool-eval-manifest/v1",
+  "seed": 20261220,
+  "generator": "scripts/build_tool_eval_dataset.py",
+  "source": "deterministic first-party synthetic task families; no external data, no model outputs",
+  "total_cases": 132,
+  "splits": {
+    "dev": 66,
+    "test": 66
+  },
+  "files": {
+    "tool_use_v1_dev.jsonl": {
+      "sha256": "cf9ff21b2590bc38e306719c68bf755639f3e9cf62b38bb38158a6332f4ba769",
+      "cases": 66
+    },
+    "tool_use_v1_test.jsonl": {
+      "sha256": "0950fabba9dcd9a325df0ab1f78aec5bc619fc87b14507542622cbba41b1ac95",
+      "cases": 66
+    }
+  },
+  "evaluation_answers_in_prompt": false,
+  "historical_sft_overlap_check": {
+    "checked": true,
+    "overlaps": 0
+  },
+  "notes": [
+    "Test split is withheld from SFT preparation; do not train on data/eval files.",
+    "Prompt templates are independent of SFT templates; verify no overlap before training."
+  ]
+}

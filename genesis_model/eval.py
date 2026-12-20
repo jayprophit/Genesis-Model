@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import math
 import time
+
+from .eval_metrics import target_byte_count
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -53,15 +55,33 @@ def perplexity(
     block_size: int = 256,
     max_blocks: int = 16,
 ) -> dict:
-    ids = tokenizer.encode(text)
+    """Score held-out text; bits-per-byte uses exact scored-target UTF-8 bytes.
+
+    ``chunk[0]`` is context only and is excluded from byte counts; target ids
+    ``chunk[1:]`` are expanded to exact token bytes (partial/multibyte BPE
+    safe) rather than decoded Unicode character counts. ``metric_version``
+    records the changed semantics for new reports; historical JSON is not
+    rewritten.
+    """
+    if block_size <= 0:
+        raise ValueError("block_size must be positive")
+    ids = tokenizer.encode(text or "")
+    version = "utf8-target-bytes-v2"
+    empty = {
+        "tokens": len(ids), "blocks": 0, "scored_tokens": 0, "bytes": 0,
+        "nats_total": 0.0, "loss": None, "perplexity": None,
+        "bits_per_byte": None, "metric_version": version,
+    }
     if len(ids) < 3:
-        return {"tokens": len(ids), "loss": None, "perplexity": None, "bits_per_byte": None}
+        return empty
+    if max_blocks is None or int(max_blocks) <= 0:
+        max_blocks = len(ids)
     device = next(model.parameters()).device
     losses = []
     total_nats = 0.0
     total_tokens = 0
     bytes_count = 0
-    for start in range(0, min(len(ids) - 1, block_size * max_blocks), block_size):
+    for start in range(0, min(len(ids) - 1, block_size * int(max_blocks)), block_size):
         chunk = ids[start: start + block_size + 1]
         if len(chunk) < 2:
             continue
@@ -69,25 +89,26 @@ def perplexity(
         y = torch.tensor([chunk[1:]], dtype=torch.long, device=device)
         _, loss = model(x, targets=y)
         value = float(loss)
+        if not math.isfinite(value):
+            raise ValueError("non-finite loss encountered during evaluation")
         losses.append(value)
         total_nats += value * y.numel()
         total_tokens += y.numel()
-        bytes_count += len(tokenizer.decode(chunk))
-    mean_loss = total_nats / total_tokens if total_tokens else None
+        # Exact UTF-8 bytes for scored targets only; excludes chunk[0] context.
+        bytes_count += target_byte_count(tokenizer, chunk[1:])
+    if not total_tokens or not bytes_count:
+        return {**empty, "blocks": len(losses), "scored_tokens": total_tokens, "bytes": bytes_count}
+    mean_loss = total_nats / total_tokens
     return {
         "tokens": len(ids),
         "blocks": len(losses),
         "scored_tokens": total_tokens,
         "bytes": bytes_count,
-        "loss": round(mean_loss, 6) if mean_loss is not None else None,
-        "perplexity": round(math.exp(mean_loss), 4) if mean_loss is not None else None,
-        # Cross-entropy is nats per token. Bits per byte needs the byte count of
-        # the same text, otherwise the number is not comparable across tokenizers.
-        "bits_per_byte": (
-            round(total_nats / math.log(2) / bytes_count, 6)
-            if mean_loss is not None and bytes_count
-            else None
-        ),
+        "nats_total": total_nats,
+        "loss": round(mean_loss, 6),
+        "perplexity": round(math.exp(mean_loss), 4),
+        "bits_per_byte": round(total_nats / math.log(2) / bytes_count, 6),
+        "metric_version": version,
     }
 
 

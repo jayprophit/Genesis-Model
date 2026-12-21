@@ -38,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--out", default="runs/tiny")
     train_p.add_argument("--corpus", action="append", default=[])
     train_p.add_argument("--sft", action="append", default=[])
+    train_p.add_argument("--sft-manifest", default=None)
     train_p.add_argument("--shard", default=None, help="pre-tokenized memmap token shard")
     train_p.add_argument("--tokenizer", default=None, help="tokenizer.json for the shard")
     train_p.add_argument("--device", default="auto")
@@ -193,6 +194,11 @@ def main(argv: list[str] | None = None) -> int:
         return _run_doctor()
 
     if args.command == "train":
+        sft_paths = args.sft or None
+        if sft_paths and not args.sft_manifest:
+            raise SystemExit("explicit --sft-manifest is required when --sft is provided")
+        if not sft_paths and args.sft_manifest:
+            raise SystemExit("contradictory SFT settings: --sft-manifest without --sft")
         config = TrainConfig(
             steps=args.steps,
             batch_size=args.batch_size,
@@ -204,13 +210,15 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out,
             device=args.device,
             seed=args.seed,
+            sft_weight=0.5 if sft_paths else 0.0,
+            sft_manifest_path=args.sft_manifest,
             shard_path=args.shard,
             tokenizer_path=args.tokenizer,
             model=PRESETS[args.preset],
         )
         manifest = train(
-            config, corpus_paths=args.corpus or None, sft_paths=args.sft or None,
-            resume_from=args.resume,
+            config, corpus_paths=args.corpus or None, sft_paths=sft_paths,
+            sft_manifest=args.sft_manifest, resume_from=args.resume,
         )
         print(json.dumps({k: v for k, v in manifest.items() if k != "history"}, indent=2))
         return 0

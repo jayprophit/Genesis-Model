@@ -37,6 +37,9 @@ from genesis_model.corpus import (  # noqa: E402
 )
 from genesis_model.data import tokenize_to_shard  # noqa: E402
 from genesis_model.tokenizer import Tokenizer  # noqa: E402
+from genesis_model.sft_selection import (  # noqa: E402
+    DEFAULT_EXPLICIT_SFT_WEIGHT, SFTValidationError, resolve_training_sft_selection,
+)
 from genesis_model.train import TrainConfig, train  # noqa: E402
 
 
@@ -107,6 +110,12 @@ def main() -> int:
     parser.add_argument("--device", default="auto")
     parser.add_argument("--max-minutes", type=float, default=0.0)
     parser.add_argument("--resume", default=None)
+    parser.add_argument("--no-sft", action="store_true",
+                        help="explicit no-SFT training mode; cannot be combined with SFT options")
+    parser.add_argument("--sft-path", action="append", default=[],
+                        help="explicit training SFT JSONL (requires --sft-manifest); repeatable")
+    parser.add_argument("--sft-manifest", default=None,
+                        help="SHA-256 manifest for the explicitly selected SFT dataset")
     parser.add_argument("--reuse", action="store_true",
                         help="reuse tokenizer.json and corpus.bin if present")
     parser.add_argument("--trust-shard", action="store_true",
@@ -115,6 +124,18 @@ def main() -> int:
     args = parser.parse_args()
 
     started = time.time()
+    try:
+        sft_selection = resolve_training_sft_selection(
+            no_sft=args.no_sft,
+            sft_paths=args.sft_path,
+            sft_manifest=args.sft_manifest,
+            effective_weight=DEFAULT_EXPLICIT_SFT_WEIGHT,
+            root=ROOT,
+        )
+    except SFTValidationError as exc:
+        raise SystemExit(f"SFT selection error: {exc}") from exc
+    sft_paths = [entry["path"] for entry in sft_selection["paths"]] or None
+    effective_sft_weight = float(sft_selection["effective_weight"])
     corpus = expand_paths(args.corpus)
 
     def _excluded(path: Path) -> bool:
@@ -252,9 +273,6 @@ def main() -> int:
     steps = args.steps or max(1, target_tokens // tokens_per_step)
     model = ModelConfig.from_dict({**preset.to_dict(), "max_seq_len": max(seq_len, preset.max_seq_len)})
 
-    sft_path = ROOT / "data" / "sft" / "tool_use.jsonl"
-    sft_paths = [sft_path] if sft_path.exists() else None
-
     config = TrainConfig(
         steps=steps,
         batch_size=batch_size,
@@ -267,11 +285,12 @@ def main() -> int:
         max_seconds=args.max_minutes * 60.0,
         out_dir=str(out),
         device=args.device,
-        sft_weight=0.05 if sft_paths else 0.0,
+        sft_weight=effective_sft_weight,
         vision_weight=0.0,
         shard_path=str(shard_path),
         tokenizer_path=str(tokenizer_path),
         model=model,
+        sft_manifest_path=sft_selection.get("manifest"),
         notes=f"local-first run: {args.preset}",
     )
 
@@ -309,7 +328,9 @@ def main() -> int:
         "grad_accum": args.grad_accum,
         "device": args.device,
         "vocab_size": tokenizer.vocab_size,
-        "sft": bool(sft_paths),
+        "sft": sft_selection["mode"] == "explicit",
+        "sft_selection": sft_selection,
+        "effective_sft_weight": effective_sft_weight,
         "excluded_files": [str(path) for path in excluded],
         "sources": current_sources,
     }
@@ -321,7 +342,10 @@ def main() -> int:
         "tokens_per_step", "steps", "batch_size", "seq_len", "device", "vocab_size",
     )}, indent=2), flush=True)
 
-    manifest = train(config, sft_paths=sft_paths, resume_from=args.resume)
+    manifest = train(
+        config, sft_paths=sft_paths, sft_manifest=sft_selection.get("manifest"),
+        resume_from=args.resume,
+    )
     summary = {
         "checkpoint": manifest["checkpoint"],
         "parameters": manifest["parameters"],

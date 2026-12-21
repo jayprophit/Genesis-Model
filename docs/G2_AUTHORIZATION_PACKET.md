@@ -1,5 +1,19 @@
 # Genesis G2 authorization packet — choose Option A or Option B
 
+> **G2-PREP update (implementation batch on isolated branch, no training):**
+> checkpoint intake validation (`checkpoint_intake.py`, `scripts/checkpoint_intake.py`),
+> explicit SFT selection (`sft_selection.py`, `local_train.py`, `train.py`),
+> immutable experiment manifest (`experiment_manifest.py`) and hash-consistency
+> inference evidence (`inference_evidence.py`) are implemented and tested with
+> synthetic fixtures only. **Route A recovery remains active; historical
+> checkpoint remains `CHECKPOINT_NOT_ACCESSIBLE`; Dell/laptop search remains
+> `HARDWARE_SEARCH_DEFERRED`; Route B remains unapproved; TinyStories remains
+> excluded from native training under the strict third-party-AI-generated-text
+> policy; the proposed 112-case final protocol remains canonical; independent
+> review authentication remains unavailable so `release_grade` stays false; G3
+> model capability remains unverified and training is still NOT AUTHORIZED.**
+> See `docs/G2_PREP_IMPLEMENTATION_REPORT.md`.
+
 **Status:** decision request only. NOT AUTHORIZED / NOT RUN. No training,
 checkpoint access, dataset download, paid compute, live provider, merge or
 release occurs until the owner explicitly selects one option, supplies or

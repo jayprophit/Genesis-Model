@@ -23,6 +23,7 @@ def main() -> int:
     parser.add_argument("--out", default="runs/tiny")
     parser.add_argument("--corpus", action="append", default=[])
     parser.add_argument("--sft", action="append", default=[])
+    parser.add_argument("--sft-manifest", default=None)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -39,10 +40,15 @@ def main() -> int:
         out_dir=str(ROOT / args.out),
         device=args.device,
         seed=args.seed,
+        sft_weight=0.5 if args.sft else 0.0,
+        sft_manifest_path=args.sft_manifest,
         model=model,
         notes=f"preset={args.config}",
     )
-    manifest = train(config, corpus_paths=args.corpus or None, sft_paths=args.sft or None)
+    manifest = train(
+        config, corpus_paths=args.corpus or None, sft_paths=args.sft or None,
+        sft_manifest=args.sft_manifest,
+    )
     print(json.dumps({k: v for k, v in manifest.items() if k != "history"}, indent=2))
     return 0
 

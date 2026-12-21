@@ -19,6 +19,7 @@ def test_training_reduces_loss_and_reloads(tmp_path):
         out_dir=str(tmp_path),
         device="cpu",
         seed=0,
+        sft_weight=0.0,
         model=ModelConfig(
             vocab_size=512, d_model=64, n_layers=2, n_heads=4, n_kv_heads=2,
             d_ff=172, max_seq_len=64,

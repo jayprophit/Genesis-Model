@@ -36,6 +36,7 @@ from .data import (
     read_jsonl,
 )
 from .model import GenesisModel
+from .sft_selection import SFTValidationError, validate_sft_selection
 from .tokenizer import Tokenizer
 
 DEFAULT_CORPUS = """Genesis is a digital organism built as one continuous identity.
@@ -83,6 +84,7 @@ class TrainConfig:
     model: ModelConfig = field(default_factory=lambda: ModelConfig())
     notes: str = ""
     training_plan_sha256: str = ""
+    sft_manifest_path: str | None = None
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -118,13 +120,58 @@ def _build_tokenizer(texts: list[str], target_vocab: int) -> Tokenizer:
     return tokenizer
 
 
+def _validate_sft_request(config: TrainConfig,
+                          sft_paths: Sequence[str | Path] | None,
+                          sft_manifest: str | Path | None) -> dict:
+    paths = list(sft_paths or [])
+    cfg_manifest = config.sft_manifest_path
+    if sft_manifest is not None and cfg_manifest is not None:
+        if Path(sft_manifest).resolve() != Path(cfg_manifest).resolve():
+            raise ValueError("contradictory SFT manifest paths supplied")
+    manifest = sft_manifest if sft_manifest is not None else cfg_manifest
+    weight = config.sft_weight
+    if (not isinstance(weight, (int, float)) or isinstance(weight, bool)
+            or not math.isfinite(float(weight)) or float(weight) < 0):
+        raise ValueError("sft_weight must be a finite non-negative number")
+    if paths and float(weight) <= 0:
+        raise ValueError("contradictory SFT settings: sft_paths require sft_weight > 0")
+    if not paths:
+        if float(weight) > 0:
+            raise ValueError(
+                "positive sft_weight requires explicit sft_paths and sft_manifest; "
+                "set sft_weight=0.0 for explicit no-SFT mode"
+            )
+        if manifest not in (None, ""):
+            raise ValueError("contradictory SFT settings: sft_manifest provided without sft_paths")
+        return {
+            "schema": "genesis-sft-selection/v1",
+            "mode": "none",
+            "paths": [],
+            "total_records": 0,
+            "manifest": None,
+            "manifest_sha256": None,
+            "effective_weight": 0.0,
+            "training_eval_exclusion_verified": True,
+            "training_dev_split_verified": True,
+        }
+    if manifest in (None, ""):
+        raise ValueError("explicit SFT manifest required when sft_paths are provided")
+    report = validate_sft_selection(
+        paths, manifest, root=Path(__file__).resolve().parents[1]
+    )
+    report["effective_weight"] = float(weight)
+    return report
+
+
 def train(
     config: TrainConfig,
     *,
     corpus_paths: Sequence[str | Path] | None = None,
     sft_paths: Sequence[str | Path] | None = None,
+    sft_manifest: str | Path | None = None,
     resume_from: str | Path | None = None,
 ) -> dict:
+    sft_selection = _validate_sft_request(config, sft_paths, sft_manifest)
     random.seed(config.seed)
     torch.manual_seed(config.seed)
     if torch.cuda.is_available():
@@ -228,10 +275,17 @@ def train(
     sft_records: list[dict] = []
     for path in sft_paths or []:
         sft_records.extend(read_jsonl(path))
-    if not sft_records:
-        sft_records = demo_sft_records()
-    candidate = ChatSFTDataset(sft_records, tokenizer, config.seq_len)
-    sft_dataset = candidate if len(candidate) else None
+    if sft_selection["mode"] == "explicit":
+        if len(sft_records) != sft_selection["total_records"]:
+            raise ValueError(
+                "SFT record count changed after validation: "
+                f"{len(sft_records)} loaded vs {sft_selection['total_records']} verified"
+            )
+        candidate = ChatSFTDataset(sft_records, tokenizer, config.seq_len)
+        if len(candidate) == 0:
+            raise ValueError("explicit SFT selection produced no usable training sequences")
+        sft_dataset = candidate
+    effective_sft_weight = float(sft_selection["effective_weight"])
 
     text_loader = DataLoader(
         text_dataset, batch_size=config.batch_size, shuffle=True, drop_last=True,
@@ -395,6 +449,8 @@ def train(
         "duration_s": round(time.time() - started, 2),
         "corpus_sha256": digest,
         "config": asdict(config),
+        "sft_selection": sft_selection,
+        "effective_sft_weight": effective_sft_weight,
         "history": history,
     }
     (out_dir / "training_manifest.json").write_text(

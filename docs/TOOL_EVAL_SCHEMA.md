@@ -53,3 +53,12 @@ Limit: exact content/digest checks do not prove semantic equivalence of
 free-form arguments; generated cases use exact argument matching. Near-duplicate
 detection relies on disjoint prompt templates/hash checks and is a documented
 limitation for future template expansion.
+
+## Inference-evidence schema status
+
+The separate `genesis-inference-evidence/v1` contract is implemented in
+`genesis_model/inference_evidence.py` and documented in
+`docs/INFERENCE_EVIDENCE_SCHEMA.md`. It verifies structural hash consistency
+only; without a trusted inference-producer verifier it returns
+`AUTHENTICATION_UNAVAILABLE`, `authenticated=false`, `release_grade=false`.
+The recorded-output evaluator semantics above are preserved.

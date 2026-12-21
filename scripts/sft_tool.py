@@ -35,6 +35,7 @@ def main() -> None:
     ap.add_argument("--out", type=str, required=True)
     ap.add_argument("--resume", type=str, default=str(BASE))
     ap.add_argument("--sft", type=str, default=str(SFT))
+    ap.add_argument("--sft-manifest", type=str, default=None)
     ap.add_argument("--seq-len", type=int, default=256)
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -70,6 +71,7 @@ def main() -> None:
         max_seconds=0.0,
         device=args.device,
         sft_weight=args.sft_weight,
+        sft_manifest_path=args.sft_manifest,
         vision_weight=0.0,
         out_dir=args.out,
         shard_path=args.shard,
@@ -83,7 +85,10 @@ def main() -> None:
         "lr": args.lr, "sft_weight": args.sft_weight,
         "shard": args.shard, "out": args.out,
     }), flush=True)
-    manifest = train(config, sft_paths=[args.sft], resume_from=args.resume)
+    manifest = train(
+        config, sft_paths=[args.sft], sft_manifest=args.sft_manifest,
+        resume_from=args.resume,
+    )
     print(json.dumps({
         "checkpoint": manifest["checkpoint"],
         "steps": manifest["steps"], "steps_this_run": manifest["steps_this_run"],

@@ -20,6 +20,7 @@ from typing import Any
 
 import torch
 
+from .checkpoint_intake import STATUS_STRUCTURE_VALIDATED, validate_checkpoint_payload
 from .config import ModelConfig
 from .model import GenesisModel
 from .tokenizer import Tokenizer
@@ -72,6 +73,11 @@ def save_checkpoint(
 ) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if model.config.vocab_size != tokenizer.vocab_size:
+        raise ValueError(
+            "cannot save checkpoint: tokenizer vocabulary size "
+            f"({tokenizer.vocab_size}) != model vocab_size ({model.config.vocab_size})"
+        )
     payload = {
         "format_version": FORMAT_VERSION,
         "config": model.config.to_dict(),
@@ -81,45 +87,86 @@ def save_checkpoint(
     }
     if optimizer is not None:
         payload["optimizer"] = optimizer.state_dict()
+    validation = validate_checkpoint_payload(payload)
+    if not validation["valid"]:
+        raise ValueError(
+            "cannot save invalid checkpoint payload: "
+            + "; ".join(validation["errors"])
+        )
     torch.save(payload, path)
     return path
 
 
-def load_checkpoint(path: str | Path, map_location: str | torch.device = "cpu"):
+def _validated_payload(path: str | Path, map_location: str | torch.device = "cpu"):
     payload = torch.load(path, map_location=map_location, weights_only=True)
+    validation = validate_checkpoint_payload(payload)
+    if not validation["valid"]:
+        raise ValueError(
+            "invalid checkpoint payload: " + "; ".join(validation["errors"])
+        )
+    return payload, validation
+
+
+def load_checkpoint(path: str | Path, map_location: str | torch.device = "cpu"):
+    payload, _validation = _validated_payload(path, map_location=map_location)
     if payload.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"unsupported checkpoint format {payload.get('format_version')}")
     config = ModelConfig.from_dict(payload["config"])
     tokenizer = Tokenizer.from_dict(payload["tokenizer"])
+    if tokenizer.vocab_size != config.vocab_size:
+        raise ValueError(
+            "checkpoint tokenizer vocabulary size "
+            f"({tokenizer.vocab_size}) != model vocab_size ({config.vocab_size})"
+        )
     model = GenesisModel(config)
-    model.load_state_dict(payload["state_dict"], strict=True)
+    try:
+        model.load_state_dict(payload["state_dict"], strict=True)
+    except RuntimeError as exc:
+        raise ValueError(f"checkpoint state_dict is incompatible with config: {exc}") from exc
     model.eval()
-    meta = CheckpointMeta(**payload.get("meta", {}))
+    meta = CheckpointMeta(**payload["meta"])
     return model, tokenizer, meta
 
 
 def load_optimizer_state(
     path: str | Path, map_location: str | torch.device = "cpu"
 ) -> dict[str, Any] | None:
-    """Load only the optimiser state from a checkpoint.
+    """Load only the optimiser state from a validated checkpoint.
 
-    ``weights_only=True`` is kept here as well: optimizer state is tensors and
-    primitive containers, so a checkpoint still cannot execute code.
+    ``weights_only=True`` is kept here as well.  This reduces the chance of
+    arbitrary code execution but is not a claim that an untrusted file is
+    risk-free; verify hashes and provenance before loading.
     """
-    payload = torch.load(path, map_location=map_location, weights_only=True)
+    payload, _validation = _validated_payload(path, map_location=map_location)
     state = payload.get("optimizer")
     return state if isinstance(state, dict) else None
 
 
 def inspect_checkpoint(path: str | Path) -> dict[str, Any]:
-    payload = torch.load(path, map_location="cpu", weights_only=True)
+    """Inspect a checkpoint with PyTorch weights_only=True on local CPU.
+
+    This deserializes tensors and is therefore not a metadata-only operation.
+    Callers must hash the file first and treat unknown files as untrusted.
+    """
+    payload, validation = _validated_payload(path, map_location="cpu")
     config = ModelConfig.from_dict(payload["config"])
+    state = payload["state_dict"]
+    if not all(torch.is_tensor(value) for value in state.values()):
+        raise ValueError("checkpoint state_dict contains non-tensor values")
     return {
         "format_version": payload.get("format_version"),
         "config": config.to_dict(),
-        "parameters": sum(v.numel() for v in payload["state_dict"].values()),
-        "meta": payload.get("meta", {}),
+        "parameters": sum(v.numel() for v in state.values()),
+        "meta": payload["meta"],
         "size_bytes": Path(path).stat().st_size,
+        "structure_status": STATUS_STRUCTURE_VALIDATED,
+        "model_vocab_size": config.vocab_size,
+        "tokenizer_vocab_size": validation.get("tokenizer_vocab_size"),
+        "load_mode": "torch.load(weights_only=True, map_location='cpu')",
+        "risk_note": (
+            "weights_only=True reduces deserialization risk but does not prove "
+            "an untrusted checkpoint is safe; verify hashes and provenance first"
+        ),
     }
 
 

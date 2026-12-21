@@ -91,3 +91,13 @@ different predeclared thresholds and the custodian must commit to them.
 Until all three are true, the committed 66-case test split may be used only as
 a training-excluded, development-visible regression check with explicit
 diagnostic labelling.
+
+## 6. Inference-evidence binding (implemented contract, no inference run)
+
+`genesis_model/inference_evidence.py` defines `genesis-inference-evidence/v1`
+to bind recorded outputs to checkpoint, tokenizer, evaluation-set, case and
+output SHA-256 values plus claimed decoding/runtime metadata. Hash consistency
+is not inference authentication: no trusted producer verifier exists, so all
+reports remain `AUTHENTICATION_UNAVAILABLE`, `authenticated=false`,
+`independently_verified=false`, `release_grade=false`. Synthetic/recorded
+scoring semantics remain unchanged and no model score exists.

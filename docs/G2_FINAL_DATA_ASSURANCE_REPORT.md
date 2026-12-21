@@ -3,6 +3,8 @@
 **Repository:** `jayprophit/Genesis-Model`  
 **Branch:** `research/genesis-g1-tool-evaluation`  
 **Verified baseline/head before edits:** `8596a6eb210045cca9b38d1f3b9e3247b8844507` (tree `383153de35fa758aa1ffdc6bb357d398f7618b9f`)  
+**Implementation commit:** `a2991f6ef2e160310a20a6d9b32463f4ee38641c` (tree `b38a8eefb7c10d641f80dbda0c8280962fae3075`)  
+**Implementation CI run:** `50773350060` — both jobs success  
 **Scope:** narrow final G2 data-input gate only. No training, inference, dataset download, paid compute, checkpoint recovery, merge or release occurred. Synthetic fixtures only.
 
 ## 1. Changed files and hashes
@@ -79,7 +81,14 @@ CPU torch tests cover: G2 default requires data manifest before output; G2 requi
   `test_balanced_sft` 2, `test_checkpoint_intake` 5, `test_sft_selection` 5,
   `test_experiment_manifest` 7, `test_inference_evidence` 5,
   `test_data_provenance` 7.
-- Local `torch`/`numpy`/`pytest` remain unavailable (`ModuleNotFoundError`); CPU torch CI tests are pending publication and will be recorded in final handoff/evidence update.
+- CPU torch CI run `50773350060` on implementation commit
+  `a2991f6ef2e160310a20a6d9b32463f4ee38641c`: **both jobs success**.
+  Pure job `156681227789`: 59 tests OK plus CLI check
+  `MODEL_SCORE_NOT_RUN` (132 cases). CPU torch job `156681227480`:
+  pytest progress **102 passed, 2 skipped** (0 failures; 2 existing
+  local-heldout skips because local data is absent).
+- Local `torch`/`numpy`/`pytest` remain unavailable (`ModuleNotFoundError`);
+  CPU torch verification occurred only in authorized GitHub Actions test CI.
 - No training, inference, download, paid service, external execution or live-provider call occurred.
 
 ## 7. Remaining blockers and preserved decisions

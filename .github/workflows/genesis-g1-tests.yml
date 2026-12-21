@@ -19,7 +19,7 @@ jobs:
           tests.test_tool_eval tests.test_balanced_sft
           tests.test_checkpoint_intake tests.test_sft_selection
           tests.test_experiment_manifest tests.test_inference_evidence
-          tests.test_data_provenance -q
+          tests.test_data_provenance tests.test_g2_entrypoint_policy -q
       - name: Verify CLI not-run status without outputs
         run: |
           python scripts/eval_tool_cases.py --cases data/eval/tool_use_v1_dev.jsonl data/eval/tool_use_v1_test.jsonl --out-json /tmp/eval.json --out-md /tmp/eval.md > /dev/null

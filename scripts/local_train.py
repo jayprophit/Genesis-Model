@@ -30,6 +30,9 @@ from genesis_model.corpus import (  # noqa: E402
     iter_documents,
 )
 from genesis_model.data import tokenize_to_shard  # noqa: E402
+from genesis_model.g2_entrypoint import (  # noqa: E402
+    G2AuthorizationError, dry_run_report, require_g2_training_authorization,
+)
 from genesis_model.tokenizer import Tokenizer  # noqa: E402
 from genesis_model.sft_selection import (  # noqa: E402
     DEFAULT_EXPLICIT_SFT_WEIGHT, SFTValidationError, resolve_training_sft_selection,
@@ -124,6 +127,8 @@ def main() -> int:
                         help="0 uses the preset vocabulary size")
     parser.add_argument("--tokenizer-chars", type=int, default=250_000)
     parser.add_argument("--out", default="runs/local")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="read-only validation report; no tokenizer, shard, plan, checkpoint or output files")
     parser.add_argument("--training-split-id", default="train",
                         help="declared training split identity recorded in the data manifest")
     parser.add_argument("--experiment-manifest", default=None,
@@ -143,6 +148,19 @@ def main() -> int:
                         help="allow reusing a corpus.bin that has no provenance "
                              "manifest; the plan records the shard as unverified")
     args = parser.parse_args()
+
+    # Refuse normal G2 invocation before any output directory, tokenizer,
+    # shard, manifest, checkpoint or optimizer work. Dry-run is read-only and
+    # explicitly non-authorizing.
+    if not args.dry_run:
+        try:
+            require_g2_training_authorization(
+                "scripts/local_train.py",
+                operation="local_train G2 data preparation/training",
+                caller_approval=args.experiment_manifest,
+            )
+        except G2AuthorizationError as exc:
+            raise SystemExit(f"G2 training refused before file preparation: {exc}") from exc
 
     started = time.time()
     try:
@@ -180,6 +198,19 @@ def main() -> int:
         print(f"corpus: excluding {len(excluded)} held-out file(s):", flush=True)
         for path in excluded:
             print(f"  - {path}", flush=True)
+
+    if args.dry_run:
+        report = dry_run_report(
+            "scripts/local_train.py",
+            corpus_files=[str(path) for path in corpus],
+            corpus_bytes=sum(path.stat().st_size for path in corpus),
+            training_split_id=args.training_split_id,
+            sft_selection=sft_selection,
+            output_path=str(Path(args.out)),
+            experiment_manifest_path=args.experiment_manifest,
+        )
+        print(json.dumps(report, indent=2), flush=True)
+        return 0
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

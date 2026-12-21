@@ -13,8 +13,13 @@ merge or release was performed. Synthetic fixtures only.
   `0ea232f1cdf09bf194765fd055a3da22d003f1d8`)
 - Starting CI run `50682278466`: both jobs successful (30 pure Python; CPU
   torch 62 passed, 2 skipped)
-- Implementation/publication commit and post-publication CI are recorded in
-  the final handoff and follow-up evidence update.
+- Implementation commit: `7483e54e8fa87073b21acdc4fca4cec3b12d91c8` (tree
+  `e7277cb39e522941aedbc70c5f086b56720d2324`), published to the isolated
+  research branch after local pure-stdlib verification.
+- CI run `50770820872` on that implementation head: **both jobs success** —
+  pure-stdlib job `156672785754` 50 tests OK; CPU torch job `156672786315`
+  88 passed, 2 skipped (pytest progress) and `MODEL_SCORE_NOT_RUN` confirmed
+  for 132 cases.
 
 ## 2. Exact code changes and SHA-256 hashes
 
@@ -147,9 +152,13 @@ or tool execution was run.
   CPU torch tests (`test_checkpoint_runtime.py`, `test_g2_training_guards.py`
   plus existing model tests) are delegated to the existing authorized CPU CI
   workflow only after publication.
-- CI result on the implementation commit is recorded in the final handoff /
-  follow-up evidence update; no training, paid service, external execution or
-  live-provider call occurs in CI.
+- CI run `50770820872` on implementation commit
+  `7483e54e8fa87073b21acdc4fca4cec3b12d91c8`: both jobs **success**.
+  Pure-stdlib job `156672785754`: 50 tests OK plus CLI check
+  `MODEL_SCORE_NOT_RUN` (132 cases). CPU torch job `156672786315`:
+  pytest progress `88 passed, 2 skipped` (0 failures; 2 existing local-heldout
+  skips because local data is absent). No training, paid service, external
+  execution or live-provider call occurred in CI.
 
 ## 9. Remaining blockers
 

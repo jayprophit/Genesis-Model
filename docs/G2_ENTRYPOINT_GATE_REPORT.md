@@ -3,6 +3,8 @@
 **Repository:** `jayprophit/Genesis-Model`  
 **Branch:** `research/genesis-g1-tool-evaluation`  
 **Verified baseline/head before edits:** `4cfd4d3f78c312d7e46d96b97a675a94ce4762ae` (tree `2f273ceae3b0bc932d0b2c67989e3814b5ae1b48`)  
+**Implementation commit:** `7952fc19113718d75205cd022f5f6b1fdb34efde` (tree `439a47ff999d90a70330510f76460aa7615b9f3e`)  
+**Implementation CI run:** `50777565584` — both jobs success  
 **Scope:** narrow final entrypoint-gate correction only. No training, inference, dataset download, paid compute, checkpoint recovery, merge or release occurred.
 
 ## 1. Changed files and SHA-256
@@ -80,8 +82,13 @@ and does not authorize data preparation.
 
 - Local pure-stdlib (Python 3.14.7): **61 tests OK** — previous 59 plus 2
   `test_g2_entrypoint_policy` tests.
-- Local torch/numpy/pytest remain unavailable; CPU torch verification is
-  pending publication via the existing authorized GitHub Actions test workflow.
+- CPU torch CI run `50777565584` on implementation commit
+  `7952fc19113718d75205cd022f5f6b1fdb34efde`: **both jobs success**.
+  Pure job `156695429994`: 61 tests OK plus CLI `MODEL_SCORE_NOT_RUN` check
+  (132 cases). CPU torch job `156695429454`: pytest progress **109 passed,
+  2 skipped** (0 failures; 2 existing local-heldout skips with absent data).
+- Local torch/numpy/pytest remain unavailable (`ModuleNotFoundError`); CPU
+  verification occurred only in authorized GitHub Actions test CI.
 - No model training, inference, dataset download, paid service or live provider
   occurred.
 

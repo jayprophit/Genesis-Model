@@ -4,16 +4,10 @@ This is the local-first entry point: point it at a folder of text, choose a
 model that fits the machine, and it tokenizes, trains, checkpoints and prints
 the exact commands to chat with the result. No API keys, no rented GPU.
 
-Examples:
-    # A small CPU run (roughly 20M tokens)
-    python scripts/local_train.py --corpus C:\\books --preset local_1m --tokens 20000000
-
-    # A 4 GB GPU run (roughly 120M tokens)
-    python scripts/local_train.py --corpus C:\\books --preset local_6m --tokens 120000000
-
-    # Continue an interrupted run (same --tokens / --steps)
-    python scripts/local_train.py --corpus C:\\books --preset local_6m ^
-        --tokens 120000000 --resume runs/local_6m/genesis.pt
+The G2 path requires explicit corpus/shard provenance, a declared training
+split, explicit --no-sft or --sft-path + --sft-manifest, and an immutable
+experiment manifest; execution remains blocked by the trusted-authorization
+gate. Legacy demonstrations use the separately marked fixture path.
 """
 from __future__ import annotations
 
@@ -69,6 +63,29 @@ TOKEN_BUDGETS = {
     "local_30m": 300_000_000,
 }
 
+def _write_training_data_manifest(path: Path, *, split_id: str, tokenizer_path: Path,
+                                  shard_path: Path, token_count: int,
+                                  sources: list[dict], excluded: list[Path]) -> None:
+    """Write genesis-training-data-manifest/v1 for a verified shard."""
+    shard_std_sha = hashlib.sha256(shard_path.read_bytes()).hexdigest()
+    payload = {
+        "schema": "genesis-training-data-manifest/v1",
+        "split_id": split_id,
+        "split_role": "train",
+        "tokenizer_sha256": hashlib.sha256(tokenizer_path.read_bytes()).hexdigest(),
+        "source_mode": "shard",
+        "sources": sources,
+        "shard": {
+            "sha256": shard_std_sha,
+            "corpus_digest": corpus_digest([shard_path]),
+            "token_count": token_count,
+        },
+        "synthetic_components": [],
+        "evaluation_hashes": [],
+        "excluded_files": [str(x) for x in excluded],
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
 DEFAULT_BATCH = {
     "local_1m": 32,
     "local_3m": 32,
@@ -107,6 +124,10 @@ def main() -> int:
                         help="0 uses the preset vocabulary size")
     parser.add_argument("--tokenizer-chars", type=int, default=250_000)
     parser.add_argument("--out", default="runs/local")
+    parser.add_argument("--training-split-id", default="train",
+                        help="declared training split identity recorded in the data manifest")
+    parser.add_argument("--experiment-manifest", default=None,
+                        help="immutable genesis-experiment-manifest/v1 path for G2 consistency gate")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--max-minutes", type=float, default=0.0)
     parser.add_argument("--resume", default=None)
@@ -234,6 +255,13 @@ def main() -> int:
                     "prove they do. Re-run without --reuse/--resume."
                 )
             shard_provenance = "verified"
+            # Keep the verified shard's new-format data manifest current.
+            # The old corpus_digest/tokenizer checks above remain required.
+            _write_training_data_manifest(
+                shard_manifest_path, split_id=args.training_split_id,
+                tokenizer_path=tokenizer_path, shard_path=shard_path,
+                token_count=token_count, sources=current_sources, excluded=excluded,
+            )
             print(f"shard: reusing {shard_path} ({token_count:,} tokens), corpus verified", flush=True)
     else:
         print(f"shard: tokenizing {len(corpus)} files...", flush=True)
@@ -242,18 +270,10 @@ def main() -> int:
         )
         print(f"shard: {token_count:,} tokens -> {shard_path}", flush=True)
         current_sources = corpus_manifest(corpus)
-        shard_manifest_path.write_text(
-            json.dumps(
-                {
-                    "token_count": token_count,
-                    "corpus_digest": _corpus_digest(current_sources),
-                    "tokenizer_sha256": hashlib.sha256(tokenizer_path.read_bytes()).hexdigest(),
-                    "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "sources": current_sources,
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
+        _write_training_data_manifest(
+            shard_manifest_path, split_id=args.training_split_id,
+            tokenizer_path=tokenizer_path, shard_path=shard_path,
+            token_count=token_count, sources=current_sources, excluded=excluded,
         )
         shard_provenance = "written"
 
@@ -291,6 +311,11 @@ def main() -> int:
         tokenizer_path=str(tokenizer_path),
         model=model,
         sft_manifest_path=sft_selection.get("manifest"),
+        training_mode="g2",
+        data_manifest_path=str(shard_manifest_path),
+        training_split_id=args.training_split_id,
+        allow_synthetic_vision_captions=False,
+        experiment_manifest_path=args.experiment_manifest,
         notes=f"local-first run: {args.preset}",
     )
 
@@ -331,6 +356,13 @@ def main() -> int:
         "sft": sft_selection["mode"] == "explicit",
         "sft_selection": sft_selection,
         "effective_sft_weight": effective_sft_weight,
+        "training_mode": "g2",
+        "training_split_id": args.training_split_id,
+        "data_manifest": str(shard_manifest_path),
+        "data_manifest_sha256": (
+            hashlib.sha256(shard_manifest_path.read_bytes()).hexdigest()
+            if shard_manifest_path.exists() else None
+        ),
         "excluded_files": [str(path) for path in excluded],
         "sources": current_sources,
     }

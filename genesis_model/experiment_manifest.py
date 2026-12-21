@@ -23,7 +23,7 @@ _EXPERIMENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$")
 _ALLOWED_KEYS = {
     "schema", "experiment_id", "source_commit", "source_tree",
     "starting_point", "model_preset", "model_config", "tokenizer_sha256",
-    "corpus_manifest_sha256", "sft_selection", "splits", "random_seed",
+    "corpus_manifest_sha256", "sft_selection", "sft_weight", "splits", "random_seed",
     "device", "runtime_config", "budget", "checkpoint_root", "output_root",
     "stop_conditions", "rollback_reference", "evaluation_protocol",
     "authorization",
@@ -194,6 +194,14 @@ def validate_experiment_manifest(manifest: Any) -> dict:
     if not _is_hex64(manifest.get("corpus_manifest_sha256")):
         errors.append("corpus_manifest_sha256 must be 64-hex SHA-256")
     _validate_sft_selection(manifest.get("sft_selection"), errors)
+    sft_weight = manifest.get("sft_weight")
+    if not _is_finite_number(sft_weight) or float(sft_weight) < 0:
+        errors.append("sft_weight must be a finite non-negative number")
+    elif isinstance(manifest.get("sft_selection"), dict):
+        if manifest["sft_selection"].get("mode") == "none" and float(sft_weight) != 0.0:
+            errors.append("sft_weight must be 0 when sft_selection.mode is none")
+        if manifest["sft_selection"].get("mode") == "explicit" and float(sft_weight) <= 0.0:
+            errors.append("sft_weight must be positive when sft_selection.mode is explicit")
 
     splits = manifest.get("splits")
     if not isinstance(splits, dict) or set(splits) != {"train", "dev", "evaluation"}:
@@ -270,6 +278,7 @@ def validate_experiment_manifest(manifest: Any) -> dict:
         report["tokenizer_sha256"] = manifest["tokenizer_sha256"]
         report["corpus_manifest_sha256"] = manifest["corpus_manifest_sha256"]
         report["sft_selection"] = manifest["sft_selection"]
+        report["sft_weight"] = manifest["sft_weight"]
         report["splits"] = manifest["splits"]
         report["budget"] = manifest["budget"]
         report["evaluation_protocol"] = manifest["evaluation_protocol"]
@@ -293,6 +302,7 @@ def deterministic_dry_run(manifest: Any) -> dict:
         "tokenizer_sha256": validation.get("tokenizer_sha256"),
         "corpus_manifest_sha256": validation.get("corpus_manifest_sha256"),
         "sft_selection": validation.get("sft_selection"),
+        "sft_weight": validation.get("sft_weight"),
         "splits": validation.get("splits"),
         "budget": validation.get("budget"),
         "evaluation_protocol": validation.get("evaluation_protocol"),
@@ -306,6 +316,97 @@ def deterministic_dry_run(manifest: Any) -> dict:
             "A valid manifest cannot authorize or start training.",
         ],
     }
+
+
+def validate_training_request_against_manifest(manifest: dict, request: dict) -> dict:
+    """Compare a training request with the immutable manifest; never authorizes.
+
+    No trusted training-authorization gate exists, so even a fully consistent
+    request reports execution_blocked=true and training_authorized=false.
+    """
+    validation = validate_experiment_manifest(manifest)
+    errors: list[str] = []
+    report = {
+        "schema": "genesis-training-consistency/v1",
+        "valid_manifest": validation["valid"],
+        "consistent": False,
+        "errors": errors,
+        "manifest_sha256": validation.get("manifest_sha256"),
+        "authorization_claim_status": validation.get("authorization_claim_status"),
+        "authorization_effective": False,
+        "trusted_training_authorization_gate": "UNAVAILABLE",
+        "execution_blocked": True,
+        "execution_blocker": "TRUSTED_TRAINING_AUTHORIZATION_GATE_UNAVAILABLE",
+        "training_authorized": False,
+        "training_started": False,
+    }
+    if not validation["valid"]:
+        errors.append("experiment manifest is invalid")
+        return report
+    if not isinstance(request, dict):
+        errors.append("training request must be an object")
+        return report
+    required_request = {
+        "source_commit", "model_preset", "model_config", "tokenizer_sha256",
+        "corpus_manifest_sha256", "starting_point", "training_split_id",
+        "sft_selection", "sft_weight", "checkpoint_root", "output_root",
+        "max_steps", "max_tokens", "max_wall_clock_seconds",
+    }
+    missing = sorted(required_request - set(request))
+    unknown = sorted(set(request) - required_request)
+    if missing:
+        errors.append("training request missing fields: " + ", ".join(missing))
+    if unknown:
+        errors.append("training request has unknown fields: " + ", ".join(unknown))
+    if missing:
+        return report
+    for field in ("source_commit", "model_preset", "tokenizer_sha256",
+                  "corpus_manifest_sha256", "checkpoint_root", "output_root"):
+        if request[field] != manifest[field]:
+            errors.append(f"{field} does not match experiment manifest")
+    if request["model_config"] != manifest["model_config"]:
+        errors.append("model_config does not match experiment manifest")
+    if request["starting_point"] != manifest["starting_point"]:
+        errors.append("starting_point/base checkpoint does not match experiment manifest")
+    if request["training_split_id"] != manifest["splits"]["train"]:
+        errors.append("training_split_id does not match manifest splits.train")
+    if not _is_finite_number(request["sft_weight"]) or float(request["sft_weight"]) < 0:
+        errors.append("request sft_weight must be finite and non-negative")
+    elif not math.isclose(float(request["sft_weight"]), float(manifest["sft_weight"]), rel_tol=0, abs_tol=1e-12):
+        errors.append("request sft_weight does not match manifest sft_weight")
+    req_sft = request["sft_selection"]
+    man_sft = manifest["sft_selection"]
+    if not isinstance(req_sft, dict):
+        errors.append("request sft_selection must be an object")
+    elif req_sft.get("mode") != man_sft.get("mode"):
+        errors.append("request sft_selection mode does not match manifest")
+    elif man_sft["mode"] == "explicit":
+        for field in ("manifest_sha256", "total_records"):
+            if req_sft.get(field) != man_sft.get(field):
+                errors.append(f"request sft_selection {field} does not match manifest")
+        req_paths = req_sft.get("paths")
+        if not isinstance(req_paths, list):
+            errors.append("request sft_selection paths must be a list")
+        else:
+            def _norm(items):
+                out = []
+                for item in items:
+                    if not isinstance(item, dict):
+                        return None
+                    out.append((str(item.get("path", "")).replace("\\", "/").rsplit("/", 1)[-1],
+                                str(item.get("sha256", "")).lower(), item.get("records")))
+                return sorted(out)
+            if _norm(req_paths) != _norm(man_sft["paths"]):
+                errors.append("request sft_selection paths/hashes/records do not match manifest")
+    for field in ("max_steps", "max_tokens", "max_wall_clock_seconds"):
+        value = request[field]
+        limit = manifest["budget"][field]
+        if not _is_finite_number(value) or float(value) <= 0:
+            errors.append(f"request {field} must be finite and positive")
+        elif float(value) > float(limit):
+            errors.append(f"request {field} exceeds manifest budget ceiling")
+    report["consistent"] = not errors
+    return report
 
 
 def synthetic_example() -> dict:
@@ -334,6 +435,7 @@ def synthetic_example() -> dict:
             "manifest_sha256": "c" * 64,
             "total_records": 118,
         },
+        "sft_weight": 0.05,
         "splits": {"train": "balanced_v1-train", "dev": "balanced_v1-dev", "evaluation": "GEN-EVAL-112-PROPOSED"},
         "random_seed": 42,
         "device": "cpu",

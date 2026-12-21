@@ -21,6 +21,7 @@ records. A valid manifest never authorizes or starts training.
 | `tokenizer_sha256` | 64-hex tokenizer manifest hash |
 | `corpus_manifest_sha256` | 64-hex corpus manifest hash |
 | `sft_selection` | `{"mode":"none"}` or explicit paths with per-file sha256/records, manifest_sha256 and total_records; `data/eval` and dev/test paths rejected |
+| `sft_weight` | finite non-negative number; must be 0 for `sft_selection.mode=none` and positive for `explicit` |
 | `splits` | distinct non-empty `train`, `dev`, `evaluation` identifiers |
 | `random_seed` | non-negative integer |
 | `device` | non-empty device name |
@@ -38,3 +39,13 @@ rejected. `deterministic_dry_run(manifest)` emits a timestamp-free report with
 `runtime_observations=null`, `authorization_effective=false` and a canonical
 manifest SHA-256. With no manifest argument the validator CLI uses a built-in
 synthetic example.
+
+## Manifest-to-entrypoint consistency
+
+`validate_training_request_against_manifest(manifest, request)` compares source
+commit, model preset/config, tokenizer/corpus hashes, starting checkpoint,
+training split, SFT selection/weight, output roots and requested budget ceilings
+against the immutable manifest. Even a consistent request reports
+`authorization_effective=false`, `execution_blocked=true` and
+`trusted_training_authorization_gate=UNAVAILABLE`; no caller-supplied
+`APPROVED` claim enables training.

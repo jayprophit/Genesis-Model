@@ -20,6 +20,7 @@ def test_training_reduces_loss_and_reloads(tmp_path):
         device="cpu",
         seed=0,
         sft_weight=0.0,
+        training_mode="fixture",
         model=ModelConfig(
             vocab_size=512, d_model=64, n_layers=2, n_heads=4, n_kv_heads=2,
             d_ff=172, max_seq_len=64,
@@ -62,6 +63,7 @@ def test_training_from_memmap_shard(tmp_path):
         seed=1,
         sft_weight=0.0,
         vision_weight=0.0,
+        training_mode="fixture",
         shard_path=str(shard_path),
         tokenizer_path=str(tokenizer_path),
         model=ModelConfig(

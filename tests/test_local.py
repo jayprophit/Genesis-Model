@@ -54,7 +54,7 @@ def test_resume_continues_step_and_token_counts(tmp_path):
     base = TrainConfig(
         steps=2, batch_size=2, seq_len=16, lr=1e-3, warmup_steps=0,
         log_every=1, out_dir=str(tmp_path / "run"), device="cpu", seed=3,
-        sft_weight=0.0, vision_weight=0.0, model=model,
+        sft_weight=0.0, vision_weight=0.0, training_mode="fixture", model=model,
     )
     first = train(base)
     assert first["steps"] == 2
@@ -76,7 +76,7 @@ def test_time_limit_keeps_a_checkpoint(tmp_path):
     config = TrainConfig(
         steps=10, batch_size=2, seq_len=16, lr=1e-3, warmup_steps=0,
         log_every=1, out_dir=str(tmp_path / "run"), device="cpu", seed=4,
-        sft_weight=0.0, vision_weight=0.0, model=model, max_seconds=1e-9,
+        sft_weight=0.0, vision_weight=0.0, training_mode="fixture", model=model, max_seconds=1e-9,
     )
     manifest = train(config)
     assert manifest["timed_out"] is True

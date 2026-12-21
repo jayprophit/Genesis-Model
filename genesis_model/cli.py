@@ -39,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--corpus", action="append", default=[])
     train_p.add_argument("--sft", action="append", default=[])
     train_p.add_argument("--sft-manifest", default=None)
+    train_p.add_argument("--training-mode", choices=("g2", "fixture"), default="g2")
+    train_p.add_argument("--data-manifest", default=None)
+    train_p.add_argument("--training-split-id", default=None)
+    train_p.add_argument("--allow-synthetic-vision-captions", action="store_true")
+    train_p.add_argument("--experiment-manifest", default=None)
     train_p.add_argument("--shard", default=None, help="pre-tokenized memmap token shard")
     train_p.add_argument("--tokenizer", default=None, help="tokenizer.json for the shard")
     train_p.add_argument("--device", default="auto")
@@ -212,6 +217,11 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             sft_weight=0.5 if sft_paths else 0.0,
             sft_manifest_path=args.sft_manifest,
+            training_mode=args.training_mode,
+            data_manifest_path=args.data_manifest,
+            training_split_id=args.training_split_id,
+            allow_synthetic_vision_captions=args.allow_synthetic_vision_captions,
+            experiment_manifest_path=args.experiment_manifest,
             shard_path=args.shard,
             tokenizer_path=args.tokenizer,
             model=PRESETS[args.preset],

@@ -77,6 +77,10 @@ class ExperimentManifestTests(unittest.TestCase):
             lambda m: m["sft_selection"]["paths"][0].__setitem__("path", "data/eval/tool_use_v1_dev.jsonl"),
             lambda m: m["sft_selection"]["paths"][0].__setitem__("path", "data/sft/balanced_v1/dev.jsonl"),
             lambda m: m["sft_selection"].__setitem__("total_records", 999),
+            lambda m: m.pop("sft_weight"),
+            lambda m: m.__setitem__("sft_weight", -0.1),
+            lambda m: m.__setitem__("sft_weight", 0.0),
+            lambda m: m.__setitem__("sft_weight", float("nan")),
             lambda m: m["splits"].__setitem__("dev", m["splits"]["train"]),
             lambda m: m.__setitem__("random_seed", -1),
             lambda m: m["budget"].__setitem__("max_steps", 0),
@@ -104,10 +108,86 @@ class ExperimentManifestTests(unittest.TestCase):
     def test_sft_none_mode_valid_but_explicit_errors(self):
         m = manifest_mod.synthetic_example()
         m["sft_selection"] = {"mode": "none"}
+        m["sft_weight"] = 0.0
         self.assertTrue(manifest_mod.validate_experiment_manifest(m)["valid"])
         m = manifest_mod.synthetic_example()
         m["sft_selection"]["extra"] = True
         self.assertFalse(manifest_mod.validate_experiment_manifest(m)["valid"])
+
+    def _request(self, m):
+        return {
+            "source_commit": m["source_commit"],
+            "model_preset": m["model_preset"],
+            "model_config": copy.deepcopy(m["model_config"]),
+            "tokenizer_sha256": m["tokenizer_sha256"],
+            "corpus_manifest_sha256": m["corpus_manifest_sha256"],
+            "starting_point": copy.deepcopy(m["starting_point"]),
+            "training_split_id": m["splits"]["train"],
+            "sft_selection": copy.deepcopy(m["sft_selection"]),
+            "sft_weight": m["sft_weight"],
+            "checkpoint_root": m["checkpoint_root"],
+            "output_root": m["output_root"],
+            "max_steps": m["budget"]["max_steps"],
+            "max_tokens": m["budget"]["max_tokens"],
+            "max_wall_clock_seconds": m["budget"]["max_wall_clock_seconds"],
+        }
+
+    def test_consistent_request_still_has_no_effective_training_authorization(self):
+        m = manifest_mod.synthetic_example()
+        m["authorization"]["status"] = "APPROVED"
+        rep = manifest_mod.validate_training_request_against_manifest(m, self._request(m))
+        self.assertTrue(rep["valid_manifest"])
+        self.assertTrue(rep["consistent"], rep["errors"])
+        self.assertEqual(rep["authorization_claim_status"], "APPROVED")
+        self.assertFalse(rep["authorization_effective"])
+        self.assertTrue(rep["execution_blocked"])
+        self.assertEqual(rep["execution_blocker"], "TRUSTED_TRAINING_AUTHORIZATION_GATE_UNAVAILABLE")
+        self.assertFalse(rep["training_authorized"])
+        self.assertFalse(rep["training_started"])
+
+    def test_manifest_to_entrypoint_disagreements_are_rejected(self):
+        m = manifest_mod.synthetic_example()
+        base = self._request(m)
+        mutations = [
+            lambda r: r.__setitem__("source_commit", "0" * 40),
+            lambda r: r.__setitem__("model_preset", "other"),
+            lambda r: r["model_config"].__setitem__("d_model", 256),
+            lambda r: r.__setitem__("tokenizer_sha256", "d" * 64),
+            lambda r: r.__setitem__("corpus_manifest_sha256", "d" * 64),
+            lambda r: r.__setitem__("starting_point", {"mode": "historical_resume", "base_checkpoint": {"sha256": "d" * 64, "path": "claimed.pt"}}),
+            lambda r: r.__setitem__("training_split_id", "dev"),
+            lambda r: r["sft_selection"].__setitem__("mode", "none"),
+            lambda r: r["sft_selection"].__setitem__("manifest_sha256", "d" * 64),
+            lambda r: r["sft_selection"].__setitem__("total_records", 117),
+            lambda r: r["sft_selection"]["paths"][0].__setitem__("sha256", "d" * 64),
+            lambda r: r["sft_selection"]["paths"][0].__setitem__("records", 117),
+            lambda r: r.__setitem__("sft_weight", 0.1),
+            lambda r: r.__setitem__("checkpoint_root", "other/root"),
+            lambda r: r.__setitem__("output_root", "other/root"),
+            lambda r: r.__setitem__("max_steps", m["budget"]["max_steps"] + 1),
+            lambda r: r.__setitem__("max_tokens", m["budget"]["max_tokens"] + 1),
+            lambda r: r.__setitem__("max_wall_clock_seconds", m["budget"]["max_wall_clock_seconds"] + 1),
+            lambda r: r.__setitem__("max_steps", 0),
+        ]
+        for i, mutate in enumerate(mutations):
+            req = copy.deepcopy(base)
+            mutate(req)
+            with self.subTest(i=i):
+                rep = manifest_mod.validate_training_request_against_manifest(m, req)
+                self.assertFalse(rep["consistent"])
+                self.assertTrue(rep["errors"])
+                self.assertTrue(rep["execution_blocked"])
+                self.assertFalse(rep["training_authorized"])
+        req = copy.deepcopy(base); req["unknown"] = 1
+        self.assertFalse(manifest_mod.validate_training_request_against_manifest(m, req)["consistent"])
+        req = copy.deepcopy(base); req.pop("source_commit")
+        self.assertFalse(manifest_mod.validate_training_request_against_manifest(m, req)["consistent"])
+        # Invalid manifest never becomes consistent.
+        bad = copy.deepcopy(m); bad["schema"] = "wrong"
+        rep = manifest_mod.validate_training_request_against_manifest(bad, base)
+        self.assertFalse(rep["valid_manifest"])
+        self.assertFalse(rep["consistent"])
+        self.assertTrue(rep["execution_blocked"])
 
 
 if __name__ == "__main__":

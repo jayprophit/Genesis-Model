@@ -25,6 +25,12 @@ from torch.utils.data import DataLoader
 
 from .checkpoint import CheckpointMeta, corpus_digest, save_checkpoint
 from .config import ModelConfig, VisionConfig
+from .data_provenance import (
+    DataProvenanceError, shard_corpus_digest, validate_training_data_manifest,
+)
+from .experiment_manifest import (
+    validate_experiment_manifest, validate_training_request_against_manifest,
+)
 from .data import (
     ChatSFTDataset,
     MemmapTokenDataset,
@@ -85,6 +91,13 @@ class TrainConfig:
     notes: str = ""
     training_plan_sha256: str = ""
     sft_manifest_path: str | None = None
+    # Explicit execution/data mode: "fixture" is legacy test-only demo mode;
+    # "g2" requires verified data provenance and is execution-gated.
+    training_mode: str = "g2"
+    data_manifest_path: str | None = None
+    training_split_id: str | None = None
+    allow_synthetic_vision_captions: bool = False
+    experiment_manifest_path: str | None = None
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -163,6 +176,119 @@ def _validate_sft_request(config: TrainConfig,
     return report
 
 
+def _validate_training_data_request(config: TrainConfig,
+                                    corpus_paths: Sequence[str | Path] | None) -> dict:
+    mode = config.training_mode
+    if mode == "fixture":
+        if config.data_manifest_path or config.training_split_id:
+            raise ValueError(
+                "contradictory settings: fixture mode cannot declare G2 data manifest/split"
+            )
+        return {
+            "schema": "genesis-training-data-selection/v1",
+            "mode": "fixture",
+            "g2_evidence": False,
+            "note": "legacy test-only fixture data; not genuine G2 model training",
+            "training_eval_exclusion_verified": False,
+            "source_provenance_verified": False,
+        }
+    if mode != "g2":
+        raise ValueError("training_mode must be explicitly 'g2' or 'fixture'")
+    if not config.data_manifest_path:
+        raise ValueError("G2 training requires an explicit data_manifest_path")
+    if not config.training_split_id:
+        raise ValueError("G2 training requires an explicit training_split_id")
+    if config.shard_path and corpus_paths:
+        raise ValueError("contradictory data selection: shard_path and corpus_paths both supplied")
+    if not config.shard_path and not corpus_paths:
+        raise ValueError(
+            "G2 training requires explicit corpus_paths or shard_path; "
+            "implicit DEFAULT_CORPUS/seed fallback is prohibited"
+        )
+    report = validate_training_data_manifest(
+        config.data_manifest_path,
+        corpus_paths=corpus_paths,
+        shard_path=config.shard_path,
+        tokenizer_path=config.tokenizer_path,
+        training_split_id=config.training_split_id,
+        root=Path(__file__).resolve().parents[1],
+        model_has_vision=config.model.vision is not None,
+        vision_weight=config.vision_weight,
+        allow_synthetic_vision_captions=config.allow_synthetic_vision_captions,
+    )
+    report["mode"] = "g2"
+    report["g2_evidence"] = True
+    return report
+
+
+def _g2_data_vision_weight(config: TrainConfig, model: GenesisModel) -> float:
+    if config.training_mode == "fixture":
+        return 0.0 if model.config.vision is None else config.vision_weight
+    if model.config.vision is None:
+        return 0.0
+    if config.allow_synthetic_vision_captions and config.vision_weight > 0:
+        return config.vision_weight
+    return 0.0
+
+
+def _g2_execution_gate(config: TrainConfig, data_selection: dict, sft_selection: dict,
+                       effective_model_config: ModelConfig, resume_from: str | Path | None) -> None:
+    """Validate immutable manifest consistency and leave execution blocked.
+
+    No trusted training-authorization gate exists in this codebase, so a valid
+    manifest can never authorize or start G2 training.
+    """
+    if config.training_mode != "g2":
+        return
+    if not config.experiment_manifest_path:
+        raise ValueError("G2 training requires an explicit experiment_manifest_path")
+    manifest_p = Path(config.experiment_manifest_path)
+    if not manifest_p.is_absolute():
+        manifest_p = Path(__file__).resolve().parents[1] / manifest_p
+    try:
+        manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"unreadable/malformed experiment manifest: {type(exc).__name__}") from exc
+    validation = validate_experiment_manifest(manifest)
+    if not validation["valid"]:
+        raise ValueError("invalid experiment manifest: " + "; ".join(validation["errors"]))
+    if manifest["model_config"] != effective_model_config.to_dict():
+        raise ValueError("model_config does not match experiment manifest")
+    if manifest["tokenizer_sha256"].lower() != data_selection["tokenizer_sha256"].lower():
+        raise ValueError("tokenizer_sha256 does not match experiment manifest")
+    if manifest["corpus_manifest_sha256"].lower() != data_selection["manifest_sha256"].lower():
+        raise ValueError("corpus_manifest_sha256 does not match experiment manifest")
+    if manifest["splits"]["train"] != config.training_split_id:
+        raise ValueError("training_split_id does not match experiment manifest splits.train")
+    if float(manifest["sft_weight"]) != float(config.sft_weight):
+        raise ValueError("sft_weight does not match experiment manifest")
+    if manifest["sft_selection"]["mode"] != sft_selection["mode"]:
+        raise ValueError("sft_selection mode does not match experiment manifest")
+    if sft_selection["mode"] == "explicit":
+        if manifest["sft_selection"]["total_records"] != sft_selection["total_records"]:
+            raise ValueError("sft_selection record count does not match experiment manifest")
+        if manifest["sft_selection"]["manifest_sha256"].lower() != str(sft_selection["manifest_sha256"]).lower():
+            raise ValueError("sft_selection manifest hash does not match experiment manifest")
+    if Path(manifest["checkpoint_root"]).as_posix().rstrip("/") != Path(config.out_dir).as_posix().rstrip("/"):
+        raise ValueError("out_dir/checkpoint_root does not match experiment manifest")
+    starting = manifest["starting_point"]
+    if starting["mode"] == "fresh_baseline":
+        if resume_from is not None:
+            raise ValueError("manifest starts fresh_baseline but resume_from was supplied")
+    else:
+        if not resume_from:
+            raise ValueError("historical_resume manifest requires resume_from")
+        from .checkpoint_intake import sha256_file
+        if sha256_file(resume_from) != starting["base_checkpoint"]["sha256"].lower():
+            raise ValueError("resume checkpoint hash does not match manifest starting_point")
+    # Full request consistency checker is available for future trusted gate
+    # integration; execution remains blocked because authorization is absent.
+    raise RuntimeError(
+        "G2 training execution blocked: trusted training-authorization gate is "
+        "unavailable; a valid manifest is not authorization and no training was started"
+    )
+
+
 def train(
     config: TrainConfig,
     *,
@@ -172,13 +298,13 @@ def train(
     resume_from: str | Path | None = None,
 ) -> dict:
     sft_selection = _validate_sft_request(config, sft_paths, sft_manifest)
+    data_selection = _validate_training_data_request(config, corpus_paths)
     random.seed(config.seed)
     torch.manual_seed(config.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(config.seed)
     device = _resolve_device(config.device)
     out_dir = Path(config.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     start_step = 0
     tokens_seen = 0
@@ -186,6 +312,11 @@ def train(
     resume_meta = None
 
     # -- corpus -------------------------------------------------------------
+    fixture_mode = config.training_mode == "fixture"
+    include_synthetic_captions = fixture_mode or (
+        config.allow_synthetic_vision_captions
+        and "synthetic_vision_captions" in data_selection.get("synthetic_components", [])
+    )
     texts: list[str] = []
     if config.shard_path:
         shard = Path(config.shard_path)
@@ -195,7 +326,7 @@ def train(
             raise ValueError("shard_path requires tokenizer_path (or resume_from)")
         resolved_paths = [shard]
         digest = corpus_digest(resolved_paths)
-    else:
+    elif fixture_mode:
         texts = [DEFAULT_CORPUS]
         resolved_paths = [Path(p) for p in (corpus_paths or [])]
         if not resolved_paths:
@@ -205,10 +336,18 @@ def train(
         for path in resolved_paths:
             texts.append(path.read_text(encoding="utf-8", errors="replace"))
         digest = corpus_digest(resolved_paths) if resolved_paths else "builtin"
+    else:
+        resolved_paths = [Path(p) for p in (corpus_paths or [])]
+        if not resolved_paths:
+            raise ValueError("G2 training requires explicit corpus_paths")
+        for path in resolved_paths:
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+        digest = corpus_digest(resolved_paths)
 
-    # Captions are part of the tokenizer corpus so image words are not byte-fragments.
+    # Captions are only injected in explicit fixture mode or when declared.
     shape_words = ["a red circle", "a green square", "a blue triangle", "a yellow circle"]
-    texts.extend(shape_words)
+    if include_synthetic_captions:
+        texts.extend(shape_words)
 
     if resume_from:
         from .checkpoint import load_checkpoint
@@ -244,10 +383,9 @@ def train(
         model = GenesisModel(model_config).to(device)
         model.train()
 
-    if model.config.vision is None:
-        vision_weight = 0.0
-    else:
-        vision_weight = config.vision_weight
+    _g2_execution_gate(config, data_selection, sft_selection, model.config, resume_from)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    vision_weight = _g2_data_vision_weight(config, model)
 
     # -- datasets -----------------------------------------------------------
     if config.shard_path:
@@ -265,7 +403,7 @@ def train(
             text_dataset = PackedTextDataset(all_token_ids, config.seq_len + 1)
 
     vision_dataset = None
-    if model.config.vision is not None:
+    if model.config.vision is not None and include_synthetic_captions:
         vision_dataset = MultimodalCaptionDataset(
             SyntheticShapes(size=model.config.vision.image_size, length=2048, seed=config.seed),
             tokenizer,
@@ -368,11 +506,11 @@ def train(
                     _, vision_loss = model(vx, images=images, targets=vy)
                     loss = loss + vision_weight * vision_loss
                 sft_loss = torch.zeros((), device=device)
-                if sft_dataset is not None and config.sft_weight > 0:
+                if sft_dataset is not None and effective_sft_weight > 0:
                     sx, sy = next(sft_iter)
                     sx, sy = sx.to(device), sy.to(device)
                     _, sft_loss = model(sx, targets=sy)
-                    loss = loss + config.sft_weight * sft_loss
+                    loss = loss + effective_sft_weight * sft_loss
                 loss = loss / config.grad_accum
 
             if not torch.isfinite(loss):
@@ -449,8 +587,12 @@ def train(
         "duration_s": round(time.time() - started, 2),
         "corpus_sha256": digest,
         "config": asdict(config),
+        "training_mode": config.training_mode,
+        "g2_evidence": data_selection.get("g2_evidence", False),
+        "data_selection": data_selection,
         "sft_selection": sft_selection,
         "effective_sft_weight": effective_sft_weight,
+        "synthetic_vision_captions_used": bool(vision_weight > 0 and include_synthetic_captions),
         "history": history,
     }
     (out_dir / "training_manifest.json").write_text(

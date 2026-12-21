@@ -24,6 +24,11 @@ def main() -> int:
     parser.add_argument("--corpus", action="append", default=[])
     parser.add_argument("--sft", action="append", default=[])
     parser.add_argument("--sft-manifest", default=None)
+    parser.add_argument("--training-mode", choices=("g2", "fixture"), default="g2")
+    parser.add_argument("--data-manifest", default=None)
+    parser.add_argument("--training-split-id", default=None)
+    parser.add_argument("--allow-synthetic-vision-captions", action="store_true")
+    parser.add_argument("--experiment-manifest", default=None)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -42,6 +47,11 @@ def main() -> int:
         seed=args.seed,
         sft_weight=0.5 if args.sft else 0.0,
         sft_manifest_path=args.sft_manifest,
+        training_mode=args.training_mode,
+        data_manifest_path=args.data_manifest,
+        training_split_id=args.training_split_id,
+        allow_synthetic_vision_captions=args.allow_synthetic_vision_captions,
+        experiment_manifest_path=args.experiment_manifest,
         model=model,
         notes=f"preset={args.config}",
     )

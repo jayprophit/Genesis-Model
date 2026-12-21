@@ -36,6 +36,11 @@ def main() -> None:
     ap.add_argument("--resume", type=str, default=str(BASE))
     ap.add_argument("--sft", type=str, default=str(SFT))
     ap.add_argument("--sft-manifest", type=str, default=None)
+    ap.add_argument("--training-mode", choices=("g2", "fixture"), default="g2")
+    ap.add_argument("--data-manifest", type=str, default=None)
+    ap.add_argument("--training-split-id", type=str, default=None)
+    ap.add_argument("--allow-synthetic-vision-captions", action="store_true")
+    ap.add_argument("--experiment-manifest", type=str, default=None)
     ap.add_argument("--seq-len", type=int, default=256)
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-4)
@@ -72,6 +77,11 @@ def main() -> None:
         device=args.device,
         sft_weight=args.sft_weight,
         sft_manifest_path=args.sft_manifest,
+        training_mode=args.training_mode,
+        data_manifest_path=args.data_manifest,
+        training_split_id=args.training_split_id,
+        allow_synthetic_vision_captions=args.allow_synthetic_vision_captions,
+        experiment_manifest_path=args.experiment_manifest,
         vision_weight=0.0,
         out_dir=args.out,
         shard_path=args.shard,

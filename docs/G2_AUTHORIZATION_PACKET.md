@@ -1,5 +1,15 @@
 # Genesis G2 authorization packet — choose Option A or Option B
 
+> **G2 final data-input assurance update:** G2/research training now requires
+> explicit `training_mode="g2"` data provenance (`genesis-training-data-manifest/v1`)
+> for a declared train split and explicit tokenizer/shard/corpus hashes; implicit
+> `DEFAULT_CORPUS`, `genesis_seed.txt`, synthetic captions and built-in demo SFT
+> fallbacks are removed from the G2 path. Legacy fixture behavior requires
+> explicit `training_mode="fixture"` and is labelled non-G2. No trusted training
+> authorization gate exists, so G2 execution remains blocked. See
+> `docs/TRAINING_DATA_MANIFEST_SCHEMA.md` and
+> `docs/G2_FINAL_DATA_ASSURANCE_REPORT.md`.
+
 > **G2-PREP update (implementation batch on isolated branch, no training):**
 > checkpoint intake validation (`checkpoint_intake.py`, `scripts/checkpoint_intake.py`),
 > explicit SFT selection (`sft_selection.py`, `local_train.py`, `train.py`),

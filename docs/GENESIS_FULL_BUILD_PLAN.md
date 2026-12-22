@@ -111,3 +111,13 @@ Requirements this adds to G0–G6:
 - **No tier skipping**: a model is not advertised for M3/M4 until it exists and passes the M2/M1/M0 gates.
 
 Cost of M0–M2 is £0 (owner hardware). M3+ requires explicit owner approval of any rental/GPU spend.
+
+## 11. Tool execution authority — Agent-Bridge (owner direction, 2026-12-22)
+
+**Agent-Bridge executes every tool call.** Genesis (model + organism + human) never runs a tool itself in production:
+
+- The model emits a native tool-call proposal (`<|tool_call|>{...}<|/tool_call|>`) and a bounded *proposal* loop; the model's output is never an instruction to execute.
+- **Agent-Bridge** is the sole tool-execution authority: schema validation, permissions/policy, approvals, workspace confinement, provider/tool routing, audit, recovery. It already implements the verified agent runtime (v0.8.1: 370-tool registry, approvals, checkpoints, `/v1` API, SDK).
+- `genesis_model/tools.py` and `genesis_model/agent.py` stay as the **offline reference / integration seam** (used for unit tests, edge devices and demos when no Bridge is reachable). They are not the production tool path.
+- The organism's C++ `ActionProposal` / `Authority` / `ToolExecutor` seam from `Aetherius-OS/kernel/Genesis` likewise proposes to Agent-Bridge and records the Bridge's decision; it does not get its own parallel executor.
+- Any tool capability added for Genesis lands in Agent-Bridge (one registry, one policy, one audit ledger), not duplicated in Genesis.

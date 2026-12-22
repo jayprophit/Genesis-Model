@@ -89,3 +89,25 @@ Nothing in this plan buys compute. GitHub Actions hosted runners are CPU-only; P
 - Ternary/quantum stay SIMULATED; no borrowed weights/tokenizers.
 - Model cards state params, tokens, data manifest, hardware, command, date.
 - £0 spend unless the owner explicitly approves a GPU budget.
+
+## 10. Hardware ladder — low-end first (owner direction, 2026-12-22)
+
+The model family is built **bottom-up**: it must first run well on low-end CPU devices (phones, tablets, Raspberry Pi, laptops), then a 4 GB GTX 1050 Ti, then larger desktops and rented GPU nodes. Scaling up is only allowed after the tier below is measured and honest.
+
+| Tier | Target devices | Model size | Precision / runtime | Hard gate (must be measured, not claimed) |
+|---|---|---|---|---|
+| **M0 — phone/tablet CPU** | iOS/iPadOS, Android, Raspberry Pi (arm64) | tiny–local_1m…local_3m | int8/int4 quantized weights, own C/C++ CPU runtime (NEON/AVX2), ≤ 300 MB RAM | tokens/s, peak RAM, cold-start, battery/thermal on a real device |
+| **M1 — low-end laptop CPU** | 8 GB laptop, no GPU | local_1m…local_6m | int8 / fp32 CPU runtime | tokens/s and p95 latency on a named CPU |
+| **M2 — 4 GB GPU (GTX 1050 Ti)** | owner's reference machine | local_1m…local_30m | fp16/fp32; measured 38–41k tok/s (1m) down to 3.1–3.4k tok/s (30m) for training | real training run + held-out bpb report + model card |
+| **M3 — 8–24 GB desktop GPU** | desktop / single rented GPU | 30M–120M (`seed_30m`, `seed_120m`) | fp16/bf16, optional int8 | held-out benchmarks (T2), honest scores |
+| **M4 — multi-GPU / rented cluster** | 1B+ scale, HLE-meaningful | Genesis-2 class | distributed | owner-approved budget only; HLE + benchmark suite |
+
+Requirements this adds to G0–G6:
+- **Quantized inference from day one**: export path from a trained checkpoint to int8/int4 weights with a reproducible command and accuracy delta measured (no accuracy claims without numbers).
+- **Own CPU inference kernels (C/C++)** for ARM NEON and x86 AVX2 — no dependency on another project's runtime being called "Genesis"; a third-party tokenizer/runtime may only be used for cross-checking.
+- **Per-tier benchmark script** (`M0`–`M4`): tokens/s, latency, RAM/VRAM, model size, device name — stored beside the checkpoint; mobile runs logged from the real Android/iPad device, not simulated.
+- **Training stays from-scratch** and independent (no borrowed weights/tokenizers; no closed-API distillation). Small models learn from licensed data, not from another model's outputs.
+- **Mobile delivery**: web/PWA first, then the quantized runtime inside the Human app (Swift/Kotlin wrappers later, owner signing).
+- **No tier skipping**: a model is not advertised for M3/M4 until it exists and passes the M2/M1/M0 gates.
+
+Cost of M0–M2 is £0 (owner hardware). M3+ requires explicit owner approval of any rental/GPU spend.

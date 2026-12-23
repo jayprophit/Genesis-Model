@@ -1,6 +1,6 @@
 # Genesis Foundation Modules — built, tested, honest scope
 
-**Date:** 2026-12-23 · **Local test evidence:** 54 tests passed (unittest, iPad Python 3.14).
+**Date:** 2026-12-23 · **Local test evidence:** 59 tests passed (unittest, iPad Python 3.14).
 
 These modules are actual executable Python implementations with deterministic tests. They do **not** mean the full 1187-entry master registry is complete. Each entry below names the GMR items partially/actually implemented and what remains missing.
 
@@ -17,6 +17,7 @@ These modules are actual executable Python implementations with deterministic te
 | `genesis_model/communication_bridge.py` | ATSM v1 envelope, MCP/A2A/FIPA-ACL/KQML/AgentSpeak adapters, Gobble spec-gated, loopback bus with dedupe/offline queue/audit and deny-by-default privilege policy | GMR-012-015, 027-043, 014 protocol-related (partial) | 12 passed |
 | `genesis_model/platform_services.py` | Shared platform substrate: RBAC/ABAC permissions, tenant-isolated content-addressed storage, event bus, search, practice-only double-entry payments, consent notifications, conflict-aware scheduling, marketplace listings/cart/stock/checkout | GMR-066 shared services, GMR-032 e-commerce foundation, GMR-047 marketplace foundation (partial; practice-only, no real money/network) | 7 passed |
 | `genesis_model/metacognition.py` | Brier/ECE calibration, abstention threshold, active-learning uncertainty selection, contradiction detection, reflection log with adversarial overconfidence review | GMR-177/181/182/197/200/201, GEN-03/16 (partial) | 5 passed |
+| `genesis_model/hybrid_memory.py` | Hybrid vector + keyword + graph (GraphRAG-style) memory: deterministic feature-hash embeddings, cosine/lexical/importance scoring, typed links, one-hop graph expansion, delete cleanup, deterministic ranking | GMR-121/177/181/192/197/200-201, GEN-05/16 (local substrate only) | 5 passed |
 | `genesis_model/lowbit_layers.py` | BitNet-style ternary absmean quantisation, binary sign, symmetric 4-bit quantisation/dequantisation, STE metadata, packed size and quantisation error metrics | GMR-005-002..016, GMR-142..161 partial | 4 passed |
 
 ## Measured low-bit results (synthetic 20,000 weights, seed 7 — not model accuracy)
@@ -53,4 +54,5 @@ python3 tests/test_world_sim.py -v
 python3 tests/test_platform_services.py -v
 python3 tests/test_metacognition.py -v
 python3 tests/test_lowbit_layers.py -v
+python3 tests/test_hybrid_memory.py -v
 ```

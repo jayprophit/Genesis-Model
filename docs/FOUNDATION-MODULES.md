@@ -1,0 +1,50 @@
+# Genesis Foundation Modules — built, tested, honest scope
+
+**Date:** 2026-12-23 · **Local test evidence:** 38 tests passed (unittest, iPad Python 3.14).
+
+These modules are actual executable Python implementations with deterministic tests. They do **not** mean the full 1187-entry master registry is complete. Each entry below names the GMR items partially/actually implemented and what remains missing.
+
+## Modules
+
+| Module | Built capability | Related GMR entries | Tests |
+|---|---|---|---:|
+| `genesis_model/identity.py` | Versioned persistent identity history (hash-chained), owner/protected fields, integrity verification, export/load tamper rejection, migration bundle + restore, personality drift regression check | GMR-001-001/002/003/012/013/028/029/030 (partial) | 5 passed |
+| `genesis_model/memory_layers.py` | SQLite-backed L0–L7 layered memory, dedupe, provenance/source hashes, gated promotions (evidence/test/approval), bitemporal validity, conflict resolution, user deletion + audit log | GMR-008-001..023, 040–044, 048 (partial) | 4 passed |
+| `genesis_model/lowbit_codec.py` | Lossless binary 1-bit, ternary base-3 (5 trits/byte), 4-bit nibble and shared-pattern codecs; exact overhead-aware measurements; deterministic synthetic benchmark | GMR-005-001..016, 020, 035, 040, 043 (codec/benchmark foundation only) | 5 passed |
+| `genesis_model/organism_sim.py` | Deterministic digital-organism simulation: energy/temperature homeostasis, circadian sleep/wake, sleep consolidation flag, immune quarantine, health recovery, interoception, checkpoint hash | GMR-002-001/008/010/011/022/024/026/027/028/029 (simulation only) | 4 passed |
+| `genesis_model/coordination.py` | Specialist registry, reputation updates/revocation, capability-gated task auction, weighted consensus with quorum/tie rejection, deadlock cycle detection, verified-claim conflict arbitration | GMR-012-001/006/007/010/013..016/028/031/034/035/036/037 (partial) | 4 passed |
+| `genesis_model/world_sim.py` | Deterministic persistent 2D world: agents/objects/energy, collision/bounds, checkpoints with hash tamper rejection, action replay, counterfactual branches | GMR-011-001/003/012/033/034/035 (lightweight simulation, not 3D/JEPA) | 4 passed |
+| `genesis_model/communication_bridge.py` | ATSM v1 envelope, MCP/A2A/FIPA-ACL/KQML/AgentSpeak adapters, Gobble spec-gated, loopback bus with dedupe/offline queue/audit and deny-by-default privilege policy | GMR-012-015, 027-043, 014 protocol-related (partial) | 12 passed |
+
+## Measured low-bit results (synthetic 20,000 weights, seed 7 — not model accuracy)
+
+| Codec | Measured bits/weight (incl. header/overhead) | Lossless round-trip |
+|---|---:|---|
+| Binary 1-bit | 1.0028 | yes |
+| Ternary base-3 | 1.6028 (theoretical entropy log2(3)=1.5850) | yes |
+| Pattern block-4 codebook (random uniform ternary) | 2.2880 (small codebook/escape overhead; worse on random data) | yes |
+| 4-bit nibble | 4.0028 | yes |
+
+**Fine-tuning finding:** the pattern codec only wins on repetitive/structured weights (test with repeated pattern measures <1.5 bits/weight). On random uniform ternary it loses because codebook+escape overhead exceeds the savings. Do not claim the historical 0.733 bits/weight or 97.11% accuracy result; those require the original experiment source/dataset and independent reproduction.
+
+## Not built / not claimed
+
+- Production trained Genesis weights, CUDA runtime, historical checkpoint recovery.
+- Native audio/speech/video runtime, full vision-language-action model.
+- Embedding/vector/hybrid GraphRAG retrieval (current search is lexical SQLite; vector retrieval requires reviewed integration).
+- Real quantum compute, neuromorphic/photonic/superfluid/time-crystal hardware execution; simulation only.
+- 3D world/Unreal/Isaac/MuJoCo physics; current `world_sim.py` is a 2D deterministic grid.
+- Autonomous workforce, recursive self-improvement, full independent verification, full 1187-entry implementation.
+
+## Test commands
+
+```bash
+cd Genesis-Model
+python3 tests/test_communication_bridge.py -v
+python3 tests/test_lowbit_codec.py -v
+python3 tests/test_identity.py -v
+python3 tests/test_memory_layers.py -v
+python3 tests/test_organism_sim.py -v
+python3 tests/test_coordination.py -v
+python3 tests/test_world_sim.py -v
+```

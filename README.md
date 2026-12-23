@@ -165,3 +165,7 @@ GNU Affero General Public License, version 3 or any later version
 (`AGPL-3.0-or-later`). See [LICENSE](LICENSE). Third-party components and
 dependencies remain under their own licences. The Aetherius estate multi-licence
 model is described in [Aetherius-OS LICENSING.md](https://github.com/jayprophit/Aetherius-OS/blob/master/LICENSING.md).
+
+## Foundation modules
+
+- [Foundation Modules](docs/FOUNDATION-MODULES.md) — identity, layered memory, low-bit codecs, organism/world simulations, coordination; 38 local tests passed, honest scope.

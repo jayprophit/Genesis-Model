@@ -1,6 +1,6 @@
 # Genesis Foundation Modules — built, tested, honest scope
 
-**Date:** 2026-12-23 · **Local test evidence:** 45 tests passed (unittest, iPad Python 3.14).
+**Date:** 2026-12-23 · **Local test evidence:** 50 tests passed (unittest, iPad Python 3.14).
 
 These modules are actual executable Python implementations with deterministic tests. They do **not** mean the full 1187-entry master registry is complete. Each entry below names the GMR items partially/actually implemented and what remains missing.
 
@@ -16,6 +16,7 @@ These modules are actual executable Python implementations with deterministic te
 | `genesis_model/world_sim.py` | Deterministic persistent 2D world: agents/objects/energy, collision/bounds, checkpoints with hash tamper rejection, action replay, counterfactual branches | GMR-011-001/003/012/033/034/035 (lightweight simulation, not 3D/JEPA) | 4 passed |
 | `genesis_model/communication_bridge.py` | ATSM v1 envelope, MCP/A2A/FIPA-ACL/KQML/AgentSpeak adapters, Gobble spec-gated, loopback bus with dedupe/offline queue/audit and deny-by-default privilege policy | GMR-012-015, 027-043, 014 protocol-related (partial) | 12 passed |
 | `genesis_model/platform_services.py` | Shared platform substrate: RBAC/ABAC permissions, tenant-isolated content-addressed storage, event bus, search, practice-only double-entry payments, consent notifications, conflict-aware scheduling, marketplace listings/cart/stock/checkout | GMR-066 shared services, GMR-032 e-commerce foundation, GMR-047 marketplace foundation (partial; practice-only, no real money/network) | 7 passed |
+| `genesis_model/metacognition.py` | Brier/ECE calibration, abstention threshold, active-learning uncertainty selection, contradiction detection, reflection log with adversarial overconfidence review | GMR-177/181/182/197/200/201, GEN-03/16 (partial) | 5 passed |
 
 ## Measured low-bit results (synthetic 20,000 weights, seed 7 — not model accuracy)
 
@@ -49,4 +50,5 @@ python3 tests/test_organism_sim.py -v
 python3 tests/test_coordination.py -v
 python3 tests/test_world_sim.py -v
 python3 tests/test_platform_services.py -v
+python3 tests/test_metacognition.py -v
 ```

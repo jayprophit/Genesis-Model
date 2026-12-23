@@ -1,6 +1,6 @@
 # Genesis Model
 
-> **Canonical Genesis repository:** Genesis-Model is the destination for the duplicate `Genesis` repository and for `hive-mind-rea-template`, which becomes the **agent communication bridge** (5+ agent communication languages/protocols, including Gobble pending owner spec; see [Agent Communication Bridge](docs/AGENT-COMMUNICATION-BRIDGE.md) and the [starred repo absorption map](https://github.com/jayprophit/Aetherius-OS/blob/master/docs/STARRED-REPO-ABSORPTION-MAP.md)).
+> **Canonical Genesis repository:** Genesis-Model is the destination for the duplicate `Genesis` repository and for `hive-mind-rea-template`, which becomes the **agent communication bridge** shared by **Genesis, Aetherius-OS and Aetherius One** (5+ agent communication languages/protocols, including Gobble pending owner spec; see [Agent Communication Bridge](docs/AGENT-COMMUNICATION-BRIDGE.md) and the [starred repo absorption map](https://github.com/jayprophit/Aetherius-OS/blob/master/docs/STARRED-REPO-ABSORPTION-MAP.md)).
 
 
 > **AI assistance disclosure:** This project was built with the assistance of AI coding assistants under the direction and review of Jonathan Powell. AI tools are not authors or copyright holders. See [AI_ASSISTANCE.md](AI_ASSISTANCE.md) and [LICENSE](LICENSE) for details.

@@ -217,7 +217,6 @@ class SuperfluidLightField:
         obj = cls(int(snap["n"]), float(snap["dt"]), float(snap["mass"]), float(snap["coupling"]),
                   psi=[complex(p[0], p[1]) for p in snap["psi"]])
         obj.time = float(snap["time"])
-        obj._normalize()
         return obj
 
 

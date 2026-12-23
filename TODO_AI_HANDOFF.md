@@ -13,3 +13,4 @@
 - [ ] Connect bridge policy hooks to Agent-Bridge approvals; implement network transport adapters only after security review.
 - [ ] Build remaining GMR feature backlog from audit; do not mark registry entries implemented without tests.
 - [ ] Owner-supplied Gobble grammar required before implementing Gobble adapter conformance.
+- [ ] Apply estate Decentralised Data Policy (`DECENTRALISED_DATA_POLICY.md`): all persistent app/project data on-chain or Nostr; private data encrypted; no central app DB.

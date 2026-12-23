@@ -214,8 +214,8 @@ class SuperfluidLightField:
     def restore(cls, snap: dict[str, Any]) -> "SuperfluidLightField":
         if not isinstance(snap, dict) or len(snap.get("psi", [])) != snap.get("n"):
             raise ValueError("invalid snapshot")
-        obj = cls(int(snap["n"]), float(snap["dt"]), float(snap["mass"]), float(snap["coupling"]),
-                  psi=[complex(p[0], p[1]) for p in snap["psi"]])
+        obj = cls(int(snap["n"]), float(snap["dt"]), float(snap["mass"]), float(snap["coupling"]))
+        obj.psi = [complex(p[0], p[1]) for p in snap["psi"]]
         obj.time = float(snap["time"])
         return obj
 

@@ -1,6 +1,6 @@
 # Genesis Foundation Modules — built, tested, honest scope
 
-**Date:** 2026-12-23 · **Local test evidence:** 38 tests passed (unittest, iPad Python 3.14).
+**Date:** 2026-12-23 · **Local test evidence:** 45 tests passed (unittest, iPad Python 3.14).
 
 These modules are actual executable Python implementations with deterministic tests. They do **not** mean the full 1187-entry master registry is complete. Each entry below names the GMR items partially/actually implemented and what remains missing.
 
@@ -15,6 +15,7 @@ These modules are actual executable Python implementations with deterministic te
 | `genesis_model/coordination.py` | Specialist registry, reputation updates/revocation, capability-gated task auction, weighted consensus with quorum/tie rejection, deadlock cycle detection, verified-claim conflict arbitration | GMR-012-001/006/007/010/013..016/028/031/034/035/036/037 (partial) | 4 passed |
 | `genesis_model/world_sim.py` | Deterministic persistent 2D world: agents/objects/energy, collision/bounds, checkpoints with hash tamper rejection, action replay, counterfactual branches | GMR-011-001/003/012/033/034/035 (lightweight simulation, not 3D/JEPA) | 4 passed |
 | `genesis_model/communication_bridge.py` | ATSM v1 envelope, MCP/A2A/FIPA-ACL/KQML/AgentSpeak adapters, Gobble spec-gated, loopback bus with dedupe/offline queue/audit and deny-by-default privilege policy | GMR-012-015, 027-043, 014 protocol-related (partial) | 12 passed |
+| `genesis_model/platform_services.py` | Shared platform substrate: RBAC/ABAC permissions, tenant-isolated content-addressed storage, event bus, search, practice-only double-entry payments, consent notifications, conflict-aware scheduling, marketplace listings/cart/stock/checkout | GMR-066 shared services, GMR-032 e-commerce foundation, GMR-047 marketplace foundation (partial; practice-only, no real money/network) | 7 passed |
 
 ## Measured low-bit results (synthetic 20,000 weights, seed 7 — not model accuracy)
 
@@ -34,7 +35,7 @@ These modules are actual executable Python implementations with deterministic te
 - Embedding/vector/hybrid GraphRAG retrieval (current search is lexical SQLite; vector retrieval requires reviewed integration).
 - Real quantum compute, neuromorphic/photonic/superfluid/time-crystal hardware execution; simulation only.
 - 3D world/Unreal/Isaac/MuJoCo physics; current `world_sim.py` is a 2D deterministic grid.
-- Autonomous workforce, recursive self-improvement, full independent verification, full 1187-entry implementation.
+- Autonomous workforce, recursive self-improvement, full independent verification, full implementation of the 3022-entry combined registry (1187 base + 1835 platform features).
 
 ## Test commands
 
@@ -47,4 +48,5 @@ python3 tests/test_memory_layers.py -v
 python3 tests/test_organism_sim.py -v
 python3 tests/test_coordination.py -v
 python3 tests/test_world_sim.py -v
+python3 tests/test_platform_services.py -v
 ```

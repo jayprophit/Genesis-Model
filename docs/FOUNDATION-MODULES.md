@@ -1,6 +1,6 @@
 # Genesis Foundation Modules — built, tested, honest scope
 
-**Date:** 2026-12-23 · **Local test evidence:** 69 tests passed (unittest, iPad Python 3.14).
+**Date:** 2026-12-23 · **Local test evidence:** 77 tests passed (unittest, iPad Python 3.14).
 
 These modules are actual executable Python implementations with deterministic tests. They do **not** mean the full 1187-entry master registry is complete. Each entry below names the GMR items partially/actually implemented and what remains missing.
 
@@ -18,6 +18,7 @@ These modules are actual executable Python implementations with deterministic te
 | `genesis_model/platform_services.py` | Shared platform substrate: RBAC/ABAC permissions, tenant-isolated content-addressed storage, event bus, search, practice-only double-entry payments, consent notifications, conflict-aware scheduling, marketplace listings/cart/stock/checkout | GMR-066 shared services, GMR-032 e-commerce foundation, GMR-047 marketplace foundation (partial; practice-only, no real money/network) | 7 passed |
 | `genesis_model/metacognition.py` | Brier/ECE calibration, abstention threshold, active-learning uncertainty selection, contradiction detection, reflection log with adversarial overconfidence review | GMR-177/181/182/197/200/201, GEN-03/16 (partial) | 5 passed |
 | `genesis_model/agent_approval.py` | Agent-Bridge approval hook: low/medium grants with capabilities, owner one-time request-scoped expiring tokens for high/critical, non-downgradable high-risk actions, never-bypassable hard invariants, hash-chained audit with tamper detection | GMR-127-400 governance/security partial, GEN bridge/agent safety | 5 passed |
+| `genesis_model/advanced_sim.py` | Four simulated toy systems: LIF connectome (threshold/refractory/snapshots), event-driven STDP plasticity, normalised 1D Gross–Pitaevskii-inspired field, virtual nano-agent swarm with deterministic RNG/bounds/separation | GMR research/OS/quantum/robotics partial, GEN-06/07/15 (SIMULATED ONLY) | 8 passed |
 | `genesis_model/hive_knowledge.py` | Hive knowledge graph: SQLite typed nodes/stable SHA IDs, idempotent edges, build→stage→artifact→model-output→evidence trace, Obsidian vault/frontmatter/tags/wikilinks ingest, Graphify graph JSON ingest, stats | GMR-127/177/192/200, GEN-05/16 (local substrate; live hive snapshot 12 notes/721 symbols/974 links ingested) | 5 passed |
 | `genesis_model/hybrid_memory.py` | Hybrid vector + keyword + graph (GraphRAG-style) memory: deterministic feature-hash embeddings, cosine/lexical/importance scoring, typed links, one-hop graph expansion, delete cleanup, deterministic ranking | GMR-121/177/181/192/197/200-201, GEN-05/16 (local substrate only) | 5 passed |
 | `genesis_model/lowbit_layers.py` | BitNet-style ternary absmean quantisation, binary sign, symmetric 4-bit quantisation/dequantisation, STE metadata, packed size and quantisation error metrics | GMR-005-002..016, GMR-142..161 partial | 4 passed |
@@ -59,4 +60,5 @@ python3 tests/test_lowbit_layers.py -v
 python3 tests/test_hybrid_memory.py -v
 python3 tests/test_agent_approval.py -v
 python3 tests/test_hive_knowledge.py -v
+python3 tests/test_advanced_sim.py -v
 ```

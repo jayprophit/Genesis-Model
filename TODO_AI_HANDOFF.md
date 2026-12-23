@@ -1,8 +1,9 @@
 # Genesis Model — AI handoff TODO list (2026-12-23)
 
-## Built/tested (69 local foundation tests)
+## Built/tested (77 local foundation tests)
 - `communication_bridge.py` (12 tests): ATSM, MCP, A2A, FIPA-ACL, KQML, AgentSpeak, Gobble spec-gated, loopback bus.
 - `identity.py` (5), `memory_layers.py` (4), `lowbit_codec.py` (5), `organism_sim.py` (4), `coordination.py` (4), `world_sim.py` (4), `platform_services.py` (7).
+- `advanced_sim.py` (8): LIF connectome, event-driven STDP, normalised GPE-inspired field, virtual nano swarm — all SIMULATED, deterministic snapshots.
 - `metacognition.py` (5), `lowbit_layers.py` (4), `hybrid_memory.py` (5), `agent_approval.py` (5), `hive_knowledge.py` (5): calibration/abstention/contradiction, ternary/binary/4-bit quantisation primitives, GraphRAG-style hybrid memory, owner approval tokens/hard invariants, SQLite knowledge graph with Obsidian/Graphify ingestion + build traces.
 - CI green at `13d63e4`; next docs commit triggers fresh CI.
 

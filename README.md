@@ -168,4 +168,4 @@ model is described in [Aetherius-OS LICENSING.md](https://github.com/jayprophit/
 
 ## Foundation modules
 
-- [Foundation Modules](docs/FOUNDATION-MODULES.md) — identity, layered memory, low-bit codecs, organism/world simulations, coordination, shared platform services, metacognition; 69 local tests passed, honest scope.
+- [Foundation Modules](docs/FOUNDATION-MODULES.md) — identity, layered memory, low-bit codecs, organism/world simulations, coordination, shared platform services, metacognition; 77 local tests passed, honest scope.
